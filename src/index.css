@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+:root {
+  --nhp-bg: #faf7f2;
+  --nhp-bg-subtle: #f3ede3;
+  --nhp-card: #ffffff;
+  --nhp-card-hover: #fffdf9;
+  --nhp-tile: #f4efe8;
+  --nhp-tile-hover: #ebe4d9;
+  --nhp-border: rgba(41, 37, 36, 0.09);
+  --nhp-border-strong: rgba(41, 37, 36, 0.16);
+  --nhp-text: #292524;
+  --nhp-muted: #78716c;
+  --nhp-accent: #e06d1c;
+  --nhp-accent-soft: rgba(224, 109, 28, 0.12);
+  --nhp-accent-fg: #ffffff;
+  --nhp-danger: #dc2626;
+  --nhp-danger-soft: rgba(220, 38, 38, 0.11);
+  --nhp-success: #16a34a;
+  --nhp-success-soft: rgba(22, 163, 74, 0.12);
+  --nhp-shadow: 0 2px 10px rgba(41, 37, 36, 0.04), 0 1px 2px rgba(41, 37, 36, 0.04);
+  --nhp-shadow-lg: 0 16px 40px rgba(41, 37, 36, 0.12);
+  --nhp-blur: 0px;
+  --nhp-dock-bg: rgba(255, 255, 255, 0.88);
+  --nhp-modal-bg: #ffffff;
+}
+
+[data-theme="dark"] {
+  --nhp-bg: #131316;
+  --nhp-bg-subtle: #1b1b20;
+  --nhp-card: #1c1c21;
+  --nhp-card-hover: #212127;
+  --nhp-tile: #26262d;
+  --nhp-tile-hover: #2f2f38;
+  --nhp-border: rgba(255, 255, 255, 0.08);
+  --nhp-border-strong: rgba(255, 255, 255, 0.16);
+  --nhp-text: #f4f4f5;
+  --nhp-muted: #a1a1aa;
+  --nhp-accent: #f59e0b;
+  --nhp-accent-soft: rgba(245, 158, 11, 0.16);
+  --nhp-accent-fg: #18181b;
+  --nhp-danger: #f87171;
+  --nhp-danger-soft: rgba(248, 113, 113, 0.16);
+  --nhp-success: #4ade80;
+  --nhp-success-soft: rgba(74, 222, 128, 0.15);
+  --nhp-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --nhp-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --nhp-blur: 0px;
+  --nhp-dock-bg: rgba(28, 28, 33, 0.86);
+  --nhp-modal-bg: #1c1c21;
+}
+
+[data-theme="glass"] {
+  --nhp-bg: #0f172a;
+  --nhp-bg-subtle: rgba(15, 23, 42, 0.45);
+  --nhp-card: rgba(18, 24, 38, var(--nhp-glass-opacity, 0.42));
+  --nhp-card-hover: rgba(24, 32, 50, calc(var(--nhp-glass-opacity, 0.42) + 0.08));
+  --nhp-tile: rgba(255, 255, 255, 0.11);
+  --nhp-tile-hover: rgba(255, 255, 255, 0.17);
+  --nhp-border: rgba(255, 255, 255, 0.18);
+  --nhp-border-strong: rgba(255, 255, 255, 0.3);
+  --nhp-text: #f8fafc;
+  --nhp-muted: rgba(241, 245, 249, 0.72);
+  --nhp-accent: #38bdf8;
+  --nhp-accent-soft: rgba(56, 189, 248, 0.22);
+  --nhp-accent-fg: #082f49;
+  --nhp-danger: #fca5a5;
+  --nhp-danger-soft: rgba(239, 68, 68, 0.24);
+  --nhp-success: #86efac;
+  --nhp-success-soft: rgba(34, 197, 94, 0.22);
+  --nhp-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  --nhp-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.45);
+  --nhp-dock-bg: rgba(15, 23, 42, 0.56);
+  --nhp-modal-bg: rgba(18, 24, 38, 0.92);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--nhp-bg);
+  color: var(--nhp-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.nhp-surface {
+  background: var(--nhp-card);
+  border: 1px solid var(--nhp-border);
+  box-shadow: var(--nhp-shadow);
+  backdrop-filter: blur(var(--nhp-blur));
+  -webkit-backdrop-filter: blur(var(--nhp-blur));
+  transition: background-color 200ms ease, border-color 200ms ease, transform 180ms ease, box-shadow 200ms ease;
+}
+
+.nhp-surface:hover {
+  border-color: var(--nhp-border-strong);
+}
+
+.nhp-tile {
+  background: var(--nhp-tile);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.nhp-tile:hover {
+  background: var(--nhp-tile-hover);
+}
+
+.nhp-dock {
+  background: var(--nhp-dock-bg);
+  border: 1px solid var(--nhp-border-strong);
+  box-shadow: var(--nhp-shadow-lg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.nhp-modal {
+  background: var(--nhp-modal-bg);
+  border: 1px solid var(--nhp-border-strong);
+  box-shadow: var(--nhp-shadow-lg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* iOS Safe Area Utilities */
+.safe-top {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(5.5rem, calc(env(safe-area-inset-bottom) + 5rem));
+}
+
+.safe-dock-bottom {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle Custom Scrollbars */
+.nhp-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.nhp-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nhp-scroll::-webkit-scrollbar-thumb {
+  background: var(--nhp-border-strong);
+  border-radius: 999px;
+}
+
+/* Custom Range Sliders */
+input[type="range"].nhp-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--nhp-tile);
+  border-radius: 999px;
+  height: 6px;
+  outline: none;
+}
+
+input[type="range"].nhp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--nhp-accent);
+  cursor: pointer;
+  border: 2px solid var(--nhp-card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

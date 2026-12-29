@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>newHomePage Card Sandbox</title>
+    <style>
+      :root {
+        --nhp-bg: transparent;
+        --nhp-card: #ffffff;
+        --nhp-tile: #f4efe8;
+        --nhp-text: #292524;
+        --nhp-muted: #78716c;
+        --nhp-accent: #e06d1c;
+        --nhp-border: rgba(41, 37, 36, 0.1);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        color: var(--nhp-text);
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 13px;
+        line-height: 1.45;
+        overflow: auto;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font-family: inherit;
+      }
+      #app {
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+    <style id="card-style"></style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      let currentCardId = '';
+      let currentData = {};
+
+      window.NHP = {
+        getData() {
+          return currentData;
+        },
+        saveData(nextData) {
+          currentData = nextData;
+          window.parent.postMessage(
+            { type: 'NHP_CARD_SAVE_DATA', cardId: currentCardId, data: nextData },
+            '*'
+          );
+        },
+      };
+
+      function applyTheme(tokens) {
+        if (!tokens) return;
+        const root = document.documentElement;
+        for (const [k, v] of Object.entries(tokens)) {
+          root.style.setProperty(k, String(v));
+        }
+      }
+
+      function renderCard(payload) {
+        currentCardId = payload.cardId || '';
+        currentData = payload.data || {};
+        applyTheme(payload.themeTokens);
+
+        const styleEl = document.getElementById('card-style');
+        styleEl.textContent = payload.css || '';
+
+        const appEl = document.getElementById('app');
+        appEl.innerHTML = payload.html || '';
+
+        if (payload.js) {
+          try {
+            const runner = new Function('root', 'NHP', payload.js);
+            runner(appEl, window.NHP);
+          } catch (err) {
+            appEl.innerHTML =
+              '<div style="padding:12px;color:#dc2626;font-size:12px;">卡片脚本执行错误：' +
+              String(err && err.message ? err.message : err) +
+              '</div>';
+          }
+        }
+      }
+
+      window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'NHP_RENDER_CARD') {
+          renderCard(msg.payload);
+        } else if (msg.type === 'NHP_UPDATE_THEME') {
+          applyTheme(msg.themeTokens);
+        }
+      });
+
+      window.parent.postMessage({ type: 'NHP_SANDBOX_READY' }, '*');
+    </script>
+  </body>
+</html>

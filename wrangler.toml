@@ -1,0 +1,10 @@
+name = "newhomepage"
+compatibility_date = "2026-12-28"
+pages_build_output_dir = "dist-web"
+
+# 在 Cloudflare Pages 控制台 -> Settings -> Functions -> KV namespace bindings 中绑定：
+# Variable name: NHP_SYNC_KV
+# KV namespace:  替换为你自己创建的 KV 命名空间 ID
+[[kv_namespaces]]
+binding = "NHP_SYNC_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

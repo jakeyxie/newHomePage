@@ -1,0 +1,25 @@
+{
+  "name": "newHomePage · 卡片工作台",
+  "short_name": "newHomePage",
+  "description": "跨端 Bento 效率首页：Chrome 扩展与 iPhone/iPad 独立 PWA 同步工作台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FAF7F2",
+  "theme_color": "#FAF7F2",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

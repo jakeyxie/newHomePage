@@ -1,0 +1,24 @@
+<svg width="512" height="512" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="nhpBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F68E32"/>
+      <stop offset="55%" stop-color="#E5681D"/>
+      <stop offset="100%" stop-color="#D24E12"/>
+    </linearGradient>
+    <linearGradient id="nhpGloss" x1="32" y1="0" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Warm Rounded App Tile -->
+  <rect width="64" height="64" rx="16" fill="url(#nhpBg)"/>
+  <rect width="64" height="64" rx="16" fill="url(#nhpGloss)"/>
+  <!-- Top-left Bento card -->
+  <rect x="12" y="12" width="22" height="22" rx="6" fill="#FFFBF5"/>
+  <!-- Bottom-left small card -->
+  <rect x="12" y="38" width="14" height="14" rx="4.5" fill="#FFFBF5" fill-opacity="0.76"/>
+  <!-- Bottom-right wide card -->
+  <rect x="30" y="38" width="22" height="14" rx="4.5" fill="#FFFBF5"/>
+  <!-- Top-right 4-point spark (New) -->
+  <path d="M45 12C45.85 18.25 46.75 19.15 53 20C46.75 20.85 45.85 21.75 45 28C44.15 21.75 43.25 20.85 37 20C43.25 19.15 44.15 18.25 45 12Z" fill="#FFFBF5"/>
+</svg>

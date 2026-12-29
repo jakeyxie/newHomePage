@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-web
+dist-ext
+.wrangler
+.dev.vars
+.env
+.env.local
+.env.*.local
+wrangler.local.toml
+agent.md
+AGENT.md
+.DS_Store
+*.log
