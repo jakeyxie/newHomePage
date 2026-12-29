@@ -1,4 +1,5 @@
 import type { PersistedAppState } from '../types';
+import { createDefaultFoodLibrary } from '../services/nutritionService';
 
 export function formatDateISO(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -217,6 +218,7 @@ export function createDefaultState(): PersistedAppState {
           '三文鱼波奇饭',
           '番茄牛腩煲',
         ],
+        foodLibrary: createDefaultFoodLibrary(),
         dailyLogs: {
           [today]: {
             breakfast: [

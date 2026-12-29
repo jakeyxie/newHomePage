@@ -1,25 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Dices, Loader2, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import {
+  Dices,
+  Loader2,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { formatDateISO } from '../../data/defaults';
 import {
   calculateNutritionTargets,
+  createDefaultFoodLibrary,
   createFoodEntry,
   EMPTY_DAY_MEALS,
   estimateFoodNutritionAI,
-  FOOD_CATALOG,
   getAINutritionAdvice,
   MEAL_SLOT_LABELS,
   sumDayNutrition,
-  type FoodCatalogItem,
 } from '../../services/nutritionService';
 import { useApp } from '../../store/AppContext';
-import type { DayMeals, FoodEntry, MealSlot } from '../../types';
+import type { DayMeals, FoodCategory, FoodEntry, FoodLibraryItem, MealSlot } from '../../types';
 import { BodyProfileModal } from '../modals/BodyProfileModal';
 
 const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
-const CATEGORIES = ['全部', '高蛋白', '中式正餐', '主食', '蔬果轻食', '饮品加餐'] as const;
+const FILTER_TABS = ['收藏', '全部', '高蛋白', '中式正餐', '主食', '蔬果轻食', '饮品加餐', '自定义'] as const;
+const EDIT_CATEGORIES: FoodCategory[] = ['自定义', '高蛋白', '中式正餐', '主食', '蔬果轻食', '饮品加餐'];
 
 function getWeekDates(todayIso: string) {
   const [y, m, d] = todayIso.split('-').map(Number);
@@ -40,23 +52,32 @@ export const MealPlannerCard: React.FC = () => {
   const { state, todayIso, aiConfig, updateData } = useApp();
   const profile = state.data.bodyProfile;
   const mealsData = state.data.meals;
+  const foodLibrary: FoodLibraryItem[] = useMemo(
+    () =>
+      Array.isArray(mealsData.foodLibrary) ? mealsData.foodLibrary : createDefaultFoodLibrary(),
+    [mealsData.foodLibrary]
+  );
 
   const week = useMemo(() => getWeekDates(todayIso), [todayIso]);
   const [selectedIso, setSelectedIso] = useState(todayIso);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  // Food Picker Modal State
+  // Food Picker & Personal Library Manager Modal State
   const [pickerSlot, setPickerSlot] = useState<MealSlot | null>(null);
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('全部');
+  const [category, setCategory] = useState<(typeof FILTER_TABS)[number]>('全部');
   const [servings, setServings] = useState(1);
 
-  // Custom / AI food entry inside picker
+  // Custom / Edit Food form state
+  const [editingFoodId, setEditingFoodId] = useState<string | null>(null);
   const [customName, setCustomName] = useState('');
+  const [customUnit, setCustomUnit] = useState('1份');
+  const [customCategory, setCustomCategory] = useState<FoodCategory>('自定义');
   const [customProtein, setCustomProtein] = useState('20');
   const [customCalories, setCustomCalories] = useState('350');
   const [customCarbs, setCustomCarbs] = useState('30');
   const [customFat, setCustomFat] = useState('10');
+  const [saveToFavorites, setSaveToFavorites] = useState(true);
   const [estimating, setEstimating] = useState(false);
   const [estError, setEstError] = useState('');
 
@@ -71,14 +92,67 @@ export const MealPlannerCard: React.FC = () => {
   const proteinPct = Math.min(100, Math.round((totals.protein / Math.max(1, targets.proteinG)) * 100));
   const proteinGap = Math.max(0, Math.round((targets.proteinG - totals.protein) * 10) / 10);
 
+  const favCount = useMemo(() => foodLibrary.filter((f) => f.favorite).length, [foodLibrary]);
+
   const filteredFoods = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return FOOD_CATALOG.filter((f) => {
-      if (category !== '全部' && f.category !== category) return false;
-      if (!q) return true;
-      return f.name.toLowerCase().includes(q) || f.category.includes(q);
+    return [...foodLibrary]
+      .filter((f) => {
+        if (category === '收藏' && !f.favorite) return false;
+        if (category !== '全部' && category !== '收藏' && f.category !== category) return false;
+        if (!q) return true;
+        return (
+          f.name.toLowerCase().includes(q) ||
+          f.category.includes(q) ||
+          f.unit.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)));
+  }, [foodLibrary, search, category]);
+
+  const updateFoodLibrary = (updater: (prev: FoodLibraryItem[]) => FoodLibraryItem[]) => {
+    updateData('meals', (prev) => {
+      const base = Array.isArray(prev.foodLibrary) ? prev.foodLibrary : createDefaultFoodLibrary();
+      return { ...prev, foodLibrary: updater(base) };
     });
-  }, [search, category]);
+  };
+
+  const resetCustomForm = () => {
+    setEditingFoodId(null);
+    setCustomName('');
+    setCustomUnit('1份');
+    setCustomCategory('自定义');
+    setCustomProtein('20');
+    setCustomCalories('350');
+    setCustomCarbs('30');
+    setCustomFat('10');
+    setSaveToFavorites(true);
+    setEstError('');
+  };
+
+  const startEditFood = (item: FoodLibraryItem) => {
+    setEditingFoodId(item.id);
+    setCustomName(item.name);
+    setCustomUnit(item.unit);
+    setCustomCategory(item.category);
+    setCustomProtein(String(item.protein));
+    setCustomCalories(String(item.calories));
+    setCustomCarbs(String(item.carbs));
+    setCustomFat(String(item.fat));
+    setSaveToFavorites(Boolean(item.favorite));
+    setEstError('');
+  };
+
+  const toggleFavoriteFood = (id: string) => {
+    updateFoodLibrary((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, favorite: !f.favorite } : f))
+    );
+  };
+
+  const deleteFoodFromLibrary = (id: string) => {
+    updateFoodLibrary((prev) => prev.filter((f) => f.id !== id));
+    if (editingFoodId === id) resetCustomForm();
+  };
 
   const addFoodToSlot = (slot: MealSlot, entry: FoodEntry) => {
     updateData('meals', (prev) => {
@@ -119,10 +193,9 @@ export const MealPlannerCard: React.FC = () => {
   };
 
   const pickRandomForSlot = (slot: MealSlot) => {
-    const candidates = FOOD_CATALOG.filter(
-      (f) => f.category === '中式正餐' || f.category === '高蛋白'
-    );
-    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    const favorites = foodLibrary.filter((f) => f.favorite);
+    const pool = favorites.length > 0 ? favorites : foodLibrary;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
     if (picked) addFoodToSlot(slot, createFoodEntry(picked, 1));
   };
 
@@ -133,6 +206,7 @@ export const MealPlannerCard: React.FC = () => {
     try {
       const est = await estimateFoodNutritionAI(aiConfig, customName.trim());
       setCustomName(est.name);
+      setCustomUnit(est.unit || '1份');
       setCustomProtein(String(est.protein));
       setCustomCalories(String(est.calories));
       setCustomCarbs(String(est.carbs));
@@ -144,27 +218,56 @@ export const MealPlannerCard: React.FC = () => {
     }
   };
 
-  const handleAddCustom = (e: React.FormEvent) => {
+  const handleSaveCustomOrEdit = (e: React.FormEvent, alsoAddToMeal: boolean) => {
     e.preventDefault();
-    if (!pickerSlot || !customName.trim()) return;
-    const item: FoodCatalogItem = {
-      name: customName.trim(),
-      category: '中式正餐',
-      unit: '1份',
+    const name = customName.trim();
+    if (!name) return;
+
+    const payload: Omit<FoodLibraryItem, 'id'> = {
+      name,
+      category: customCategory,
+      unit: customUnit.trim() || '1份',
       protein: Math.max(0, Number(customProtein) || 0),
       calories: Math.max(0, Number(customCalories) || 0),
       carbs: Math.max(0, Number(customCarbs) || 0),
       fat: Math.max(0, Number(customFat) || 0),
+      favorite: saveToFavorites,
     };
-    addFoodToSlot(pickerSlot, createFoodEntry(item, servings));
-    setCustomName('');
-    setPickerSlot(null);
+
+    if (editingFoodId) {
+      updateFoodLibrary((prev) =>
+        prev.map((f) => (f.id === editingFoodId ? { ...payload, id: editingFoodId } : f))
+      );
+      if (alsoAddToMeal && pickerSlot) {
+        addFoodToSlot(pickerSlot, createFoodEntry(payload, servings));
+        resetCustomForm();
+        setPickerSlot(null);
+      } else {
+        resetCustomForm();
+      }
+      return;
+    }
+
+    // Creating a new custom food
+    const newItem: FoodLibraryItem = {
+      ...payload,
+      id: `food-custom-${Date.now()}`,
+    };
+    if (saveToFavorites || !alsoAddToMeal) {
+      updateFoodLibrary((prev) => [newItem, ...prev]);
+    }
+    if (alsoAddToMeal && pickerSlot) {
+      addFoodToSlot(pickerSlot, createFoodEntry(newItem, servings));
+      resetCustomForm();
+      setPickerSlot(null);
+    } else {
+      resetCustomForm();
+    }
   };
 
   const handleAdvice = async () => {
     const waterToday = state.data.hydration?.dailyMl?.[todayIso] || 0;
     if (!aiConfig.apiKey.trim()) {
-      // Built-in instant smart rule-based coaching when no API key is set!
       const msg =
         proteinGap > 0
           ? `按你 ${profile.heightCm}cm / ${profile.weightKg}kg 推荐，今日还差 ${proteinGap}g 蛋白质（约 ${Math.ceil(
@@ -329,7 +432,7 @@ export const MealPlannerCard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => pickRandomForSlot(slot)}
-                    title="随机推荐一道高蛋白餐"
+                    title="从收藏/食物库随机推荐一道"
                     className="w-5 h-5 rounded-md inline-flex items-center justify-center text-[var(--nhp-muted)] hover:text-[var(--nhp-accent)] cursor-pointer"
                   >
                     <Dices className="w-3 h-3" />
@@ -340,9 +443,9 @@ export const MealPlannerCard: React.FC = () => {
                       setPickerSlot(slot);
                       setSearch('');
                       setServings(1);
-                      setEstError('');
+                      resetCustomForm();
                     }}
-                    title={`给${MEAL_SLOT_LABELS[slot]}添加食物`}
+                    title={`给${MEAL_SLOT_LABELS[slot]}添加或管理食物`}
                     className="w-5 h-5 rounded-md inline-flex items-center justify-center text-[var(--nhp-accent)] bg-[var(--nhp-card)] cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
@@ -354,7 +457,10 @@ export const MealPlannerCard: React.FC = () => {
                 {list.length === 0 ? (
                   <button
                     type="button"
-                    onClick={() => setPickerSlot(slot)}
+                    onClick={() => {
+                      setPickerSlot(slot);
+                      resetCustomForm();
+                    }}
                     className="w-full py-3 text-[11px] text-[var(--nhp-muted)] hover:text-[var(--nhp-text)] text-center cursor-pointer"
                   >
                     + 记食物
@@ -395,7 +501,7 @@ export const MealPlannerCard: React.FC = () => {
       {/* Shared Body Profile Modal */}
       <BodyProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
 
-      {/* Food Picker + AI Estimator Modal */}
+      {/* Personal Editable Food Library + Custom/AI Modal */}
       {pickerSlot &&
         createPortal(
           <div
@@ -404,24 +510,39 @@ export const MealPlannerCard: React.FC = () => {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="nhp-modal w-full max-w-xl max-h-[88vh] rounded-3xl overflow-hidden flex flex-col"
+              className="nhp-modal w-full max-w-2xl max-h-[90vh] rounded-3xl overflow-hidden flex flex-col"
             >
               <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--nhp-border)]">
                 <div>
                   <h4 className="text-sm font-bold text-[var(--nhp-text)]">
-                    添加到 {selectedIso} · {MEAL_SLOT_LABELS[pickerSlot]}
+                    我的食物库 · 添加到 {selectedIso} {MEAL_SLOT_LABELS[pickerSlot]}
                   </h4>
                   <p className="text-[11px] text-[var(--nhp-muted)]">
-                    点选内置食物自动算蛋白质与热量，或在下方自定义 / AI 一键估算
+                    点食物即加入餐单；每项均支持 ★收藏置顶、✏️编辑营养与 🗑️删除（三端同步）
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setPickerSlot(null)}
-                  className="w-7 h-7 rounded-full nhp-tile inline-flex items-center justify-center text-[var(--nhp-muted)] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('确定恢复默认食物库吗？（会替换你当前的食物名单）')) {
+                        updateFoodLibrary(() => createDefaultFoodLibrary());
+                        resetCustomForm();
+                      }
+                    }}
+                    title="恢复默认食物库"
+                    className="px-2 py-1 rounded-lg nhp-tile text-[11px] text-[var(--nhp-muted)] hover:text-[var(--nhp-text)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> 恢复默认库
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerSlot(null)}
+                    className="w-7 h-7 rounded-full nhp-tile inline-flex items-center justify-center text-[var(--nhp-muted)] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="p-4 space-y-3 overflow-y-auto nhp-scroll flex-1 text-xs">
@@ -434,7 +555,7 @@ export const MealPlannerCard: React.FC = () => {
                       type="text"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      placeholder="搜鸡蛋、鸡胸肉、牛奶、米饭、拉面…"
+                      placeholder={`在 ${foodLibrary.length} 种食物中搜索…`}
                       className="w-full bg-transparent text-xs text-[var(--nhp-text)] outline-none"
                     />
                   </div>
@@ -458,87 +579,180 @@ export const MealPlannerCard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Category Pills */}
+                {/* Category + Favorite Tabs */}
                 <div className="flex items-center gap-1 overflow-x-auto nhp-scroll pb-0.5">
-                  {CATEGORIES.map((cat) => (
+                  {FILTER_TABS.map((cat) => (
                     <button
                       key={cat}
                       type="button"
                       onClick={() => setCategory(cat)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
                       style={
                         category === cat
                           ? { background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }
                           : { color: 'var(--nhp-muted)' }
                       }
                     >
-                      {cat}
+                      {cat === '收藏' && <Star className="w-3 h-3 fill-current" />}
+                      {cat === '收藏' ? `收藏 (${favCount})` : cat}
                     </button>
                   ))}
                 </div>
 
-                {/* Built-in Food Catalog Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto nhp-scroll pr-1">
-                  {filteredFoods.map((f) => (
-                    <button
-                      key={f.name}
-                      type="button"
-                      onClick={() => {
-                        addFoodToSlot(pickerSlot, createFoodEntry(f, servings));
-                        setPickerSlot(null);
-                      }}
-                      className="nhp-tile rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:ring-1"
-                      style={{ ['--tw-ring-color' as string]: 'var(--nhp-accent)' }}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--nhp-text)] truncate">{f.name}</div>
-                        <div className="text-[10px] text-[var(--nhp-muted)] tabular-nums">
-                          {f.unit} · {Math.round(f.calories * servings)} kcal
+                {/* Editable, Favoritable, Deletable Food Grid */}
+                {filteredFoods.length === 0 ? (
+                  <div className="nhp-tile rounded-2xl py-6 text-center text-xs text-[var(--nhp-muted)]">
+                    当前分类下暂无食物，可在下方新增并收藏你常吃的食物 ✨
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[220px] overflow-y-auto nhp-scroll pr-1">
+                    {filteredFoods.map((f) => {
+                      const isEditing = editingFoodId === f.id;
+                      return (
+                        <div
+                          key={f.id}
+                          className="nhp-tile rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-all"
+                          style={
+                            isEditing
+                              ? { boxShadow: 'inset 0 0 0 1.5px var(--nhp-accent)' }
+                              : undefined
+                          }
+                        >
+                          {/* Click main area to add food to slot */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addFoodToSlot(pickerSlot, createFoodEntry(f, servings));
+                              setPickerSlot(null);
+                            }}
+                            className="flex-1 min-w-0 text-left cursor-pointer hover:opacity-85"
+                            title="点击添加到当前餐"
+                          >
+                            <div className="font-semibold text-[var(--nhp-text)] truncate flex items-center gap-1">
+                              <span>{f.name}</span>
+                              <span
+                                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0"
+                                style={{
+                                  background: 'var(--nhp-accent-soft)',
+                                  color: 'var(--nhp-accent)',
+                                }}
+                              >
+                                {Math.round(f.protein * servings * 10) / 10}g蛋白
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-[var(--nhp-muted)] tabular-nums truncate mt-0.5">
+                              {f.unit} · {Math.round(f.calories * servings)}kcal · 碳
+                              {Math.round(f.carbs * servings * 10) / 10}g 脂
+                              {Math.round(f.fat * servings * 10) / 10}g
+                            </div>
+                          </button>
+
+                          {/* Star / Edit / Delete Controls */}
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleFavoriteFood(f.id)}
+                              title={f.favorite ? '取消收藏' : '收藏置顶'}
+                              className="w-6 h-6 rounded-lg inline-flex items-center justify-center hover:bg-[var(--nhp-card)] cursor-pointer"
+                              style={{
+                                color: f.favorite ? 'var(--nhp-accent)' : 'var(--nhp-muted)',
+                              }}
+                            >
+                              <Star className={`w-3.5 h-3.5 ${f.favorite ? 'fill-current' : ''}`} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startEditFood(f)}
+                              title="编辑此食物营养与名称"
+                              className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-[var(--nhp-muted)] hover:text-[var(--nhp-accent)] hover:bg-[var(--nhp-card)] cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteFoodFromLibrary(f.id)}
+                              title="从食物库删除"
+                              className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-[var(--nhp-muted)] hover:text-[var(--nhp-danger)] hover:bg-[var(--nhp-card)] cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0"
-                        style={{ background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }}
-                      >
-                        蛋白 {Math.round(f.protein * servings * 10) / 10}g
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
 
-                {/* Custom Food + AI Estimate */}
+                {/* Custom / Edit Food + Favorite Form */}
                 <form
-                  onSubmit={handleAddCustom}
+                  onSubmit={(e) => handleSaveCustomOrEdit(e, !editingFoodId)}
                   className="nhp-tile rounded-2xl p-3 space-y-2.5 border border-[var(--nhp-border)]"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[var(--nhp-text)]">自定义食物 / AI 一键估算</span>
-                    <button
-                      type="button"
-                      onClick={() => void handleAIEstimate()}
-                      disabled={estimating || !customName.trim()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }}
-                    >
-                      {estimating ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                      AI 估算营养
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--nhp-text)]">
+                      {editingFoodId ? '✏️ 正在编辑食物库条目' : '➕ 自定义食物（支持收藏复用 & AI 估算）'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {editingFoodId && (
+                        <button
+                          type="button"
+                          onClick={resetCustomForm}
+                          className="px-2 py-1 rounded-lg bg-[var(--nhp-card)] text-[11px] text-[var(--nhp-muted)] cursor-pointer"
+                        >
+                          取消编辑
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleAIEstimate()}
+                        disabled={estimating || !customName.trim()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        style={{ background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }}
+                      >
+                        {estimating ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        AI 估算营养
+                      </button>
+                    </div>
                   </div>
 
-                  <input
-                    type="text"
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="输入任意菜名，例如：黄焖鸡米饭一碗加卤蛋…"
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] outline-none"
-                  />
+                  <div className="grid grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      value={customName}
+                      onChange={(e) => setCustomName(e.target.value)}
+                      placeholder="食物名称（如：自制鸡胸肉三明治）"
+                      className="col-span-12 sm:col-span-6 px-3 py-2 rounded-xl bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={customUnit}
+                      onChange={(e) => setCustomUnit(e.target.value)}
+                      placeholder="单位(如 1份/100g)"
+                      className="col-span-6 sm:col-span-3 px-2.5 py-2 rounded-xl bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] outline-none"
+                    />
+                    <select
+                      value={customCategory}
+                      onChange={(e) => setCustomCategory(e.target.value as FoodCategory)}
+                      className="col-span-6 sm:col-span-3 px-2 py-2 rounded-xl bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] outline-none cursor-pointer"
+                    >
+                      {EDIT_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
                   <div className="grid grid-cols-4 gap-1.5">
                     <label className="space-y-0.5">
                       <span className="text-[10px] text-[var(--nhp-accent)] font-semibold">蛋白质(g)</span>
                       <input
                         type="number"
-                        step="0.5"
+                        step="0.1"
                         value={customProtein}
                         onChange={(e) => setCustomProtein(e.target.value)}
                         className="w-full px-2 py-1.5 rounded-lg bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] tabular-nums outline-none"
@@ -557,7 +771,7 @@ export const MealPlannerCard: React.FC = () => {
                       <span className="text-[10px] text-[var(--nhp-muted)]">碳水(g)</span>
                       <input
                         type="number"
-                        step="0.5"
+                        step="0.1"
                         value={customCarbs}
                         onChange={(e) => setCustomCarbs(e.target.value)}
                         className="w-full px-2 py-1.5 rounded-lg bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] tabular-nums outline-none"
@@ -567,7 +781,7 @@ export const MealPlannerCard: React.FC = () => {
                       <span className="text-[10px] text-[var(--nhp-muted)]">脂肪(g)</span>
                       <input
                         type="number"
-                        step="0.5"
+                        step="0.1"
                         value={customFat}
                         onChange={(e) => setCustomFat(e.target.value)}
                         className="w-full px-2 py-1.5 rounded-lg bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] tabular-nums outline-none"
@@ -581,15 +795,60 @@ export const MealPlannerCard: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={!customName.trim()}
-                      className="px-4 py-1.5 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
-                    >
-                      添加到{MEAL_SLOT_LABELS[pickerSlot]}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--nhp-text)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveToFavorites}
+                        onChange={(e) => setSaveToFavorites(e.target.checked)}
+                        className="accent-[var(--nhp-accent)]"
+                      />
+                      <span>
+                        {editingFoodId ? '设为 ★收藏置顶' : '保存到我的食物库并 ★收藏置顶'}
+                      </span>
+                    </label>
+
+                    <div className="flex items-center gap-1.5">
+                      {editingFoodId ? (
+                        <>
+                          <button
+                            type="submit"
+                            disabled={!customName.trim()}
+                            className="px-3.5 py-1.5 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
+                            style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
+                          >
+                            保存修改
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!customName.trim()}
+                            onClick={(e) => handleSaveCustomOrEdit(e, true)}
+                            className="px-3 py-1.5 rounded-xl bg-[var(--nhp-card)] font-semibold text-[var(--nhp-text)] cursor-pointer disabled:opacity-50"
+                          >
+                            保存并加入{MEAL_SLOT_LABELS[pickerSlot]}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!customName.trim()}
+                            onClick={(e) => handleSaveCustomOrEdit(e, false)}
+                            className="px-3 py-1.5 rounded-xl bg-[var(--nhp-card)] font-semibold text-[var(--nhp-text)] cursor-pointer disabled:opacity-50"
+                          >
+                            仅存进食物库
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={!customName.trim()}
+                            className="px-4 py-1.5 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
+                            style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
+                          >
+                            保存并加入{MEAL_SLOT_LABELS[pickerSlot]}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </form>
               </div>

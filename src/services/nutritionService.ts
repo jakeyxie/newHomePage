@@ -1,4 +1,12 @@
-import type { AIConfig, BodyProfile, DayMeals, FoodEntry, MealSlot } from '../types';
+import type {
+  AIConfig,
+  BodyProfile,
+  DayMeals,
+  FoodCategory,
+  FoodEntry,
+  FoodLibraryItem,
+  MealSlot,
+} from '../types';
 
 export interface NutritionTargets {
   proteinG: number;
@@ -12,7 +20,7 @@ export interface NutritionTargets {
 
 export interface FoodCatalogItem {
   name: string;
-  category: '高蛋白' | '主食' | '中式正餐' | '蔬果轻食' | '饮品加餐';
+  category: FoodCategory;
   unit: string;
   protein: number;
   calories: number;
@@ -190,7 +198,18 @@ export const FOOD_CATALOG: FoodCatalogItem[] = [
   { name: '卤蛋', category: '饮品加餐', unit: '1个', protein: 7, calories: 85, carbs: 1.5, fat: 5.5 },
 ];
 
-export function createFoodEntry(item: FoodCatalogItem, servings = 1): FoodEntry {
+export function createDefaultFoodLibrary(): FoodLibraryItem[] {
+  return FOOD_CATALOG.map((item, idx) => ({
+    ...item,
+    id: `food-def-${idx + 1}`,
+    favorite: idx < 4, // default favorite top staples (egg, egg white, chicken breast, beef)
+  }));
+}
+
+export function createFoodEntry(
+  item: Pick<FoodLibraryItem, 'name' | 'unit' | 'protein' | 'calories' | 'carbs' | 'fat'>,
+  servings = 1
+): FoodEntry {
   return {
     id: `fd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: item.name,

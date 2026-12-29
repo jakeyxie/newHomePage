@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createDefaultState, formatDateISO } from '../data/defaults';
+import { createDefaultFoodLibrary } from '../services/nutritionService';
 import { WALLPAPER_PRESETS } from '../data/themes';
 import { audioEngine } from '../services/audioEngine';
 import { DEFAULT_CLOUD_ORIGIN } from '../services/shareService';
@@ -158,6 +159,9 @@ function normalizeState(raw: PersistedAppState | null): PersistedAppState {
         ...def.data.meals,
         ...(raw.data?.meals || {}),
         dailyLogs: raw.data?.meals?.dailyLogs || def.data.meals.dailyLogs,
+        foodLibrary: Array.isArray(raw.data?.meals?.foodLibrary)
+          ? raw.data.meals.foodLibrary
+          : createDefaultFoodLibrary(),
       },
       hydration: {
         dailyMl: raw.data?.hydration?.dailyMl || def.data.hydration.dailyMl,

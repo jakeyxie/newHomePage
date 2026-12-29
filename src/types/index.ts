@@ -128,6 +128,20 @@ export interface CountdownItem {
 
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
+export type FoodCategory = '高蛋白' | '主食' | '中式正餐' | '蔬果轻食' | '饮品加餐' | '自定义';
+
+export interface FoodLibraryItem {
+  id: string;
+  name: string;
+  category: FoodCategory;
+  unit: string;
+  protein: number;
+  calories: number;
+  carbs: number;
+  fat: number;
+  favorite?: boolean;
+}
+
 export interface FoodEntry {
   id: string;
   name: string;
@@ -162,6 +176,7 @@ export interface MealPlanData {
   weekMeals: Record<string, string>; // legacy compatibility
   pool: string[];
   dailyLogs: Record<string, DayMeals>; // key: YYYY-MM-DD
+  foodLibrary?: FoodLibraryItem[]; // user-editable, favoritable, deletable personal food library
   aiAdvice?: string;
   aiAdviceDate?: string;
 }
