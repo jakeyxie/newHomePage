@@ -20,12 +20,11 @@ export const FloatWindowView: React.FC<FloatWindowViewProps> = ({
   const [islandExpanded, setIslandExpanded] = useState(!desktopMode);
 
   if (cardIds.length === 1 && cardIds[0] === 'island') {
-    const toggle = () => {
-      const next = !islandExpanded;
+    const applyExpand = (next: boolean) => {
       setIslandExpanded(next);
       if (!desktopMode) {
         try {
-          window.resizeTo(580, next ? 540 : 120);
+          window.resizeTo(580, next ? 580 : 120);
         } catch {
           // ignore if popup resize restricted
         }
@@ -34,7 +33,8 @@ export const FloatWindowView: React.FC<FloatWindowViewProps> = ({
     return (
       <FloatingIslandContent
         expanded={islandExpanded}
-        onToggleExpand={toggle}
+        onToggleExpand={() => applyExpand(!islandExpanded)}
+        onCollapse={() => applyExpand(false)}
         onClose={desktopMode ? undefined : () => window.close()}
         desktopMode={desktopMode}
       />

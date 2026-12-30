@@ -148,9 +148,13 @@ fn set_island_expanded(app: AppHandle, expanded: bool, width: f64, height: f64) 
             (mx + mw / 2.0, my + 8.0)
         }
     };
-    let target_w = if expanded { width.max(540.0) } else { width.max(460.0) };
-    let target_h = if expanded { height.max(460.0) } else { height.clamp(58.0, 96.0) };
+    let target_w = if expanded { width.max(560.0) } else { width.max(460.0) };
+    let target_h = if expanded { height.max(500.0) } else { height.clamp(58.0, 96.0) };
     place_window_clamped(&win, cur_center_x, cur_top_y, target_w, target_h);
+    if expanded {
+        // Actively grab OS focus on expand so clicking anywhere outside desktop triggers Focused(false) auto-collapse!
+        let _ = win.set_focus();
+    }
 }
 
 #[tauri::command]
@@ -236,13 +240,19 @@ pub fn run() {
                     );
                 }
 
-                // Hide to system tray when window close is requested
+                // Hide to system tray on close, and notify WebView on OS focus loss for instant auto-collapse
                 let win_clone = win.clone();
-                win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
+                win.on_window_event(move |event| match event {
+                    WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         let _ = win_clone.hide();
                     }
+                    WindowEvent::Focused(false) => {
+                        let _ = win_clone.eval(
+                            "window.dispatchEvent(new CustomEvent('nhp-island-blur'))",
+                        );
+                    }
+                    _ => {}
                 });
             }
 

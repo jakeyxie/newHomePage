@@ -6,9 +6,10 @@ import { useApp } from '../../store/AppContext';
 import { BodyProfileModal } from '../modals/BodyProfileModal';
 
 const QUICK_CUPS = [
-  { label: '+150ml', ml: 150 },
-  { label: '+250ml', ml: 250 },
-  { label: '+500ml', ml: 500 },
+  { label: '+150', ml: 150 },
+  { label: '+250', ml: 250 },
+  { label: '+350', ml: 350 },
+  { label: '+500', ml: 500 },
 ];
 
 export const HydrationCard: React.FC = () => {
@@ -142,16 +143,16 @@ export const HydrationCard: React.FC = () => {
 
       {/* Quick Cup Buttons + Custom Input */}
       <div className="space-y-1.5">
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-4 gap-1.5">
           {QUICK_CUPS.map((c) => (
             <button
               key={c.ml}
               type="button"
               onClick={() => addWater(c.ml)}
-              className="py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+              className="py-1.5 rounded-xl text-[11px] font-semibold tabular-nums cursor-pointer transition-transform active:scale-95"
               style={{ background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }}
             >
-              {c.label}
+              {c.label}ml
             </button>
           ))}
         </div>

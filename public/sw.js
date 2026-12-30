@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nhp-pwa-v5';
+const CACHE_NAME = 'nhp-pwa-v6';
 const CORE_ASSETS = [
   '/',
   '/index.html',

@@ -11,6 +11,7 @@ import {
   Pause,
   Pin,
   Play,
+  Plus,
   RotateCcw,
   Settings2,
   Shield,
@@ -74,6 +75,8 @@ export const DynamicIslandBar: React.FC = () => {
   const [clockText, setClockText] = useState('');
   const [dateLabel, setDateLabel] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [customWaterOpen, setCustomWaterOpen] = useState(false);
+  const [customWaterMl, setCustomWaterMl] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -363,28 +366,75 @@ export const DynamicIslandBar: React.FC = () => {
                 </div>
               </div>
 
-              {/* Quick Glance Tiles: Water + Protein + Todo + Snippet */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
-                      <Droplets className="w-3 h-3" /> 饮水
-                    </span>
-                    <span className="tabular-nums text-white/70">{snapshot.waterPct}%</span>
-                  </div>
-                  <div className="text-xs font-semibold tabular-nums">
+              {/* Hydration Strip with Selectable Amounts (+150/250/350/500ml & Custom) */}
+              <div className="bg-white/[0.06] rounded-2xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
+                    <Droplets className="w-3.5 h-3.5" /> 今日饮水
+                  </span>
+                  <span className="tabular-nums text-white/85 font-semibold">
                     {snapshot.waterMl}
-                    <span className="text-[10px] font-normal text-white/50">/{snapshot.waterGoal}</span>
-                  </div>
+                    <span className="text-[10px] font-normal text-white/55">
+                      {' '}
+                      / {snapshot.waterGoal} ml ({snapshot.waterPct}%)
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[150, 250, 350, 500].map((ml) => (
+                    <button
+                      key={ml}
+                      type="button"
+                      onClick={() => quickAddWater(ml)}
+                      className="flex-1 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 text-[11px] font-semibold tabular-nums cursor-pointer"
+                    >
+                      +{ml}ml
+                    </button>
+                  ))}
                   <button
                     type="button"
-                    onClick={() => quickAddWater(250)}
-                    className="w-full py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 text-[10px] font-semibold cursor-pointer"
+                    onClick={() => setCustomWaterOpen((v) => !v)}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] text-white/85 cursor-pointer shrink-0"
                   >
-                    + 250ml
+                    自定义
                   </button>
                 </div>
+                {customWaterOpen && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = Number(customWaterMl);
+                      if (v > 0) {
+                        quickAddWater(v);
+                        setCustomWaterMl('');
+                        setCustomWaterOpen(false);
+                      }
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      autoFocus
+                      type="number"
+                      min={10}
+                      max={2000}
+                      value={customWaterMl}
+                      onChange={(e) => setCustomWaterMl(e.target.value)}
+                      placeholder="输入毫升数（如 600）…"
+                      className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-black/30 border border-sky-400/40 text-xs text-white tabular-nums outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!customWaterMl}
+                      className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 text-[11px] font-semibold inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <Plus className="w-3 h-3" /> 记录
+                    </button>
+                  </form>
+                )}
+              </div>
 
+              {/* Quick Glance Tiles: Protein + Todo + Snippet */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-emerald-300 font-semibold">🥩 蛋白</span>
@@ -466,11 +516,9 @@ export const DynamicIslandBar: React.FC = () => {
               </div>
             </div>
           ) : (
-            /* Live Mounted Card Container */
-            <div className="relative nhp-surface rounded-2xl p-3.5 text-[var(--nhp-text)] max-h-[360px] overflow-y-auto nhp-scroll flex flex-col">
-              <div
-                className={`flex-1 min-h-0 flex flex-col ${isCardMasked ? 'nhp-privacy-blur' : ''}`}
-              >
+            /* Live Mounted Card Container — True Scrollable Viewport */
+            <div className="relative nhp-surface rounded-2xl p-3.5 text-[var(--nhp-text)] max-h-[min(64vh,440px)] overflow-y-auto overscroll-contain nhp-scroll">
+              <div className={isCardMasked ? 'nhp-privacy-blur' : ''}>
                 {renderedActiveCard?.body}
               </div>
               {isCardMasked && (

@@ -100,11 +100,10 @@ export const PiPPortalHost: React.FC<PiPPortalHostProps> = ({
   if (!pipWindow || !pipMount) return null;
 
   if (pipMode === 'island') {
-    const handleToggleExpand = () => {
-      const next = !islandExpanded;
+    const applyExpand = (next: boolean) => {
       setIslandExpanded(next);
       try {
-        pipWindow.resizeTo(next ? 580 : 560, next ? 520 : 82);
+        pipWindow.resizeTo(next ? 600 : 560, next ? 560 : 82);
       } catch {
         // OS or browser may ignore programmatic resize; content remains fully usable
       }
@@ -113,7 +112,8 @@ export const PiPPortalHost: React.FC<PiPPortalHostProps> = ({
     return createPortal(
       <FloatingIslandContent
         expanded={islandExpanded}
-        onToggleExpand={handleToggleExpand}
+        onToggleExpand={() => applyExpand(!islandExpanded)}
+        onCollapse={() => applyExpand(false)}
         onClose={onClose}
       />,
       pipMount

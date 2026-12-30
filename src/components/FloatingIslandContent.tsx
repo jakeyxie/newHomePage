@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -16,7 +16,10 @@ import {
   LogIn,
   LogOut,
   Pause,
+  Pin,
+  PinOff,
   Play,
+  Plus,
   Power,
   RefreshCw,
   RotateCcw,
@@ -62,6 +65,8 @@ const SENSITIVE_CARD_TYPES = new Set<CardType>([
   'text-sanitizer',
 ]);
 
+const QUICK_WATER_AMOUNTS = [150, 250, 350, 500] as const;
+
 function formatMMSS(totalSec: number): string {
   const m = Math.floor(Math.max(0, totalSec) / 60);
   const s = Math.max(0, totalSec) % 60;
@@ -71,6 +76,7 @@ function formatMMSS(totalSec: number): string {
 interface FloatingIslandContentProps {
   expanded: boolean;
   onToggleExpand: () => void;
+  onCollapse?: () => void;
   onClose?: () => void;
   desktopMode?: boolean;
 }
@@ -78,6 +84,7 @@ interface FloatingIslandContentProps {
 export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
   expanded,
   onToggleExpand,
+  onCollapse,
   onClose,
   desktopMode = false,
 }) => {
@@ -103,16 +110,29 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
   const isDesktop = desktopMode || isTauriDesktop();
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [panelMode, setPanelMode] = useState<'cards' | 'editor' | 'account'>('cards');
+  const [pinnedOpen, setPinnedOpen] = useState(false);
   const [tempRevealCard, setTempRevealCard] = useState(false);
   const [clockText, setClockText] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [autostart, setAutostart] = useState(false);
+
+  // Custom water ml input state
+  const [customWaterOpen, setCustomWaterOpen] = useState(false);
+  const [customWaterMl, setCustomWaterMl] = useState('');
 
   // Inline Cloud Account Login form (for Tauri 4-device sync)
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginErr, setLoginErr] = useState('');
+
+  // Grace timestamps so window resize / drag doesn't prematurely trigger blur auto-collapse
+  const lastExpandAtRef = useRef(0);
+  const lastDragAtRef = useRef(0);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const pinnedOpenRef = useRef(pinnedOpen);
+  pinnedOpenRef.current = pinnedOpen;
 
   useEffect(() => {
     const tick = () => {
@@ -135,11 +155,52 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
     void tauriGetAutostart().then(setAutostart);
   }, [isDesktop]);
 
-  // Keep native Tauri window height synced with expanded state
+  // Track expand timestamp & sync native Tauri window bounds + OS focus
   useEffect(() => {
+    if (expanded) {
+      lastExpandAtRef.current = Date.now();
+    } else {
+      setPanelMode('cards');
+    }
     if (!isDesktop) return;
-    void tauriSetIslandExpanded(expanded, expanded ? 600 : 580, expanded ? 560 : 66);
+    void tauriSetIslandExpanded(expanded, expanded ? 600 : 580, expanded ? 600 : 66);
   }, [isDesktop, expanded]);
+
+  const collapseNow = useCallback(() => {
+    if (!expandedRef.current) return;
+    setPanelMode('cards');
+    if (onCollapse) {
+      onCollapse();
+    } else {
+      onToggleExpand();
+    }
+  }, [onCollapse, onToggleExpand]);
+
+  // Auto-collapse when clicking anywhere outside the island (Desktop focus loss or window blur)
+  useEffect(() => {
+    const handleOutsideBlur = () => {
+      if (!expandedRef.current || pinnedOpenRef.current) return;
+      const now = Date.now();
+      if (now - lastExpandAtRef.current < 420) return;
+      if (now - lastDragAtRef.current < 700) return;
+      collapseNow();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && expandedRef.current && !pinnedOpenRef.current) {
+        collapseNow();
+      }
+    };
+
+    window.addEventListener('nhp-island-blur', handleOutsideBlur);
+    window.addEventListener('blur', handleOutsideBlur);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('nhp-island-blur', handleOutsideBlur);
+      window.removeEventListener('blur', handleOutsideBlur);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [collapseNow]);
 
   const islandConfig = state.data.island || DEFAULT_ISLAND_CONFIG;
   const snapshot = useMemo(() => computeIslandSnapshot(state, todayIso), [state, todayIso]);
@@ -179,7 +240,9 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
   const handleStartDrag = (e: React.MouseEvent) => {
     if (!isDesktop) return;
     if ((e.target as HTMLElement).closest('button, input, a, select, textarea')) return;
+    lastDragAtRef.current = Date.now();
     void tauriStartDragging().then(() => {
+      lastDragAtRef.current = Date.now();
       window.setTimeout(() => void tauriSaveIslandPosition(), 350);
     });
   };
@@ -231,6 +294,16 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
     }
   };
 
+  const handleCustomWaterSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = Number(customWaterMl);
+    if (val > 0) {
+      quickAddWater(val);
+      setCustomWaterMl('');
+      setCustomWaterOpen(false);
+    }
+  };
+
   const handleCloseAction = () => {
     if (isDesktop) {
       void tauriHideIsland();
@@ -241,40 +314,71 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
 
   return (
     <div
-      className={`min-h-screen w-full text-white flex flex-col items-center select-none ${
+      className={`h-screen w-full overflow-hidden text-white flex flex-col items-center select-none ${
         isDesktop ? 'bg-transparent p-1.5' : 'bg-[#0c0d11] p-2.5'
       }`}
     >
       {/* Frameless Rounded Dynamic Island Capsule Bar */}
-      <div
-        onMouseDown={handleStartDrag}
-        className="nhp-island-pill w-full rounded-full px-3 py-2 flex items-center justify-between gap-2"
-        style={isDesktop ? { cursor: 'grab' } : undefined}
-      >
+      <div className="nhp-island-pill w-full shrink-0 rounded-full px-2.5 py-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {isDesktop && (
             <span
-              className="text-white/35 hover:text-white/75 shrink-0 cursor-grab active:cursor-grabbing"
+              onMouseDown={handleStartDrag}
+              className="px-1 py-0.5 text-white/40 hover:text-white/85 shrink-0 cursor-grab active:cursor-grabbing"
               title="按住拖动灵动岛位置"
             >
               <GripHorizontal className="w-3.5 h-3.5" />
             </span>
           )}
-          <IslandPillsRow
-            pills={islandConfig.pills}
-            clockText={clockText}
-            snapshot={snapshot}
-            pomodoro={pomodoro}
-            audioPlaying={audioPlaying}
-            privacyMode={privacyMode}
-            onTogglePomodoro={togglePomodoro}
-            onToggleAudio={toggleAudio}
-            compact
-          />
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={onToggleExpand}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onToggleExpand();
+              }
+            }}
+            title={expanded ? '点击收起灵动岛' : '点击展开灵动岛'}
+            className="min-w-0 flex-1 flex items-center cursor-pointer"
+          >
+            <IslandPillsRow
+              pills={islandConfig.pills}
+              clockText={clockText}
+              snapshot={snapshot}
+              pomodoro={pomodoro}
+              audioPlaying={audioPlaying}
+              privacyMode={privacyMode}
+              onTogglePomodoro={togglePomodoro}
+              onToggleAudio={toggleAudio}
+              compact
+            />
+          </div>
         </div>
 
         {/* Right Controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {expanded && (
+            <button
+              type="button"
+              onClick={() => setPinnedOpen((v) => !v)}
+              title={
+                pinnedOpen
+                  ? '已钉住展开（点击桌面不收回），点此恢复自动收回'
+                  : '点击外部自动收回中，点此可钉住保持展开'
+              }
+              className="w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors"
+              style={
+                pinnedOpen
+                  ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                  : { background: 'rgba(255,255,255,0.09)', color: 'rgba(255,255,255,0.72)' }
+              }
+            >
+              {pinnedOpen ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleOpenEditor}
@@ -356,136 +460,134 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
         </div>
       </div>
 
-      {/* Expanded Dynamic Island Tray */}
+      {/* Expanded Dynamic Island Tray (bounded cleanly to remaining h-screen height!) */}
       {expanded && (
         <div className="mt-2 w-full flex-1 min-h-0 nhp-island-pill rounded-3xl p-3.5 flex flex-col gap-2.5 overflow-hidden">
           {panelMode === 'editor' ? (
             <IslandEditorPanel darkSurface onDone={() => setPanelMode('cards')} />
           ) : panelMode === 'account' ? (
-            <div className="flex flex-col h-full justify-between gap-3 text-xs">
-              <div className="space-y-3 overflow-y-auto nhp-scroll pr-0.5">
-                <div className="flex items-center justify-between">
-                  <div className="font-bold text-sm flex items-center gap-1.5">
-                    <Cloud className="w-4 h-4 text-emerald-300" />
-                    四端账号云同步 & 桌面设置
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain nhp-scroll space-y-3 pr-0.5 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-sm flex items-center gap-1.5">
+                  <Cloud className="w-4 h-4 text-emerald-300" />
+                  四端账号云同步 & 桌面设置
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPanelMode('cards')}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] cursor-pointer"
+                >
+                  返回卡片
+                </button>
+              </div>
+
+              {authSession ? (
+                <div className="bg-white/[0.07] rounded-2xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-white">
+                        {authSession.user.displayName} (@{authSession.user.username})
+                      </div>
+                      <div className="text-[11px] text-white/60 mt-0.5">
+                        {syncStatus.message || '四端实时云同步已连接'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void syncNow(false)}
+                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${syncStatus.state === 'syncing' ? 'animate-spin' : ''}`}
+                      />
+                      立即同步
+                    </button>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPanelMode('cards')}
-                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] cursor-pointer"
+                    onClick={() => void setAuthSession(null, 'none')}
+                    className="text-[11px] text-red-300 hover:text-red-200 inline-flex items-center gap-1 cursor-pointer"
                   >
-                    返回卡片
+                    <LogOut className="w-3 h-3" /> 退出当前账号
                   </button>
                 </div>
-
-                {authSession ? (
-                  <div className="bg-white/[0.07] rounded-2xl p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-white">
-                          {authSession.user.displayName} (@{authSession.user.username})
-                        </div>
-                        <div className="text-[11px] text-white/60 mt-0.5">
-                          {syncStatus.message || '四端实时云同步已连接'}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void syncNow(false)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <RefreshCw
-                          className={`w-3 h-3 ${syncStatus.state === 'syncing' ? 'animate-spin' : ''}`}
-                        />
-                        立即同步
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void setAuthSession(null, 'none')}
-                      className="text-[11px] text-red-300 hover:text-red-200 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <LogOut className="w-3 h-3" /> 退出当前账号
-                    </button>
+              ) : (
+                <form onSubmit={handleDesktopLogin} className="bg-white/[0.07] rounded-2xl p-3 space-y-2">
+                  <div className="text-[11px] text-white/75">
+                    登录你的 newHomePage 云账号，自动与 Chrome 扩展、iPhone、iPad 实时同步卡片与灵动岛配置：
                   </div>
-                ) : (
-                  <form onSubmit={handleDesktopLogin} className="bg-white/[0.07] rounded-2xl p-3 space-y-2">
-                    <div className="text-[11px] text-white/75">
-                      登录你的 newHomePage 云账号，自动与 Chrome 扩展、iPhone、iPad 实时同步卡片与灵动岛配置：
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      value={loginUser}
-                      onChange={(e) => setLoginUser(e.target.value)}
-                      placeholder="账号 / 用户名"
-                      className="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/15 text-xs text-white placeholder:text-white/40 outline-none"
-                    />
-                    <input
-                      type="password"
-                      required
-                      value={loginPass}
-                      onChange={(e) => setLoginPass(e.target.value)}
-                      placeholder="密码"
-                      className="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/15 text-xs text-white placeholder:text-white/40 outline-none"
-                    />
-                    {loginErr && <div className="text-[11px] text-red-300">{loginErr}</div>}
-                    <button
-                      type="submit"
-                      disabled={loginBusy}
-                      className="w-full py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
-                    >
-                      {loginBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
-                      登录并拉取云端数据
-                    </button>
-                  </form>
-                )}
+                  <input
+                    type="text"
+                    required
+                    value={loginUser}
+                    onChange={(e) => setLoginUser(e.target.value)}
+                    placeholder="账号 / 用户名"
+                    className="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/15 text-xs text-white placeholder:text-white/40 outline-none"
+                  />
+                  <input
+                    type="password"
+                    required
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    placeholder="密码"
+                    className="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/15 text-xs text-white placeholder:text-white/40 outline-none"
+                  />
+                  {loginErr && <div className="text-[11px] text-red-300">{loginErr}</div>}
+                  <button
+                    type="submit"
+                    disabled={loginBusy}
+                    className="w-full py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
+                  >
+                    {loginBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
+                    登录并拉取云端数据
+                  </button>
+                </form>
+              )}
 
-                {isDesktop && (
-                  <div className="bg-white/[0.07] rounded-2xl p-3 space-y-2">
-                    <div className="text-[11px] font-semibold text-white/80">Windows 桌面灵动岛控制</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void tauriCenterIslandTop()}
-                        className="py-2 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Crosshair className="w-3.5 h-3.5 text-amber-300" />
-                        居中贴顶归位
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleAutostart()}
-                        className="py-2 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        style={
-                          autostart
-                            ? { background: 'rgba(34, 197, 94, 0.22)', color: '#86efac' }
-                            : { background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.85)' }
-                        }
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                        开机自启：{autostart ? '已开启' : '未开启'}
-                      </button>
-                    </div>
+              {isDesktop && (
+                <div className="bg-white/[0.07] rounded-2xl p-3 space-y-2">
+                  <div className="text-[11px] font-semibold text-white/80">Windows 桌面灵动岛控制</div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        void tauriOpenExternal(
-                          DEFAULT_CLOUD_ORIGIN || 'https://newhomepage-desk.pages.dev'
-                        )
+                      onClick={() => void tauriCenterIslandTop()}
+                      className="py-2 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Crosshair className="w-3.5 h-3.5 text-amber-300" />
+                      居中贴顶归位
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleAutostart()}
+                      className="py-2 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      style={
+                        autostart
+                          ? { background: 'rgba(34, 197, 94, 0.22)', color: '#86efac' }
+                          : { background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.85)' }
                       }
-                      className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <ExternalLink className="w-3.5 h-3.5 text-sky-300" />
-                      在浏览器打开完整 newHomePage 网页版
+                      <Power className="w-3.5 h-3.5" />
+                      开机自启：{autostart ? '已开启' : '未开启'}
                     </button>
-                    <div className="text-[10px] text-white/50 text-center">
-                      全局呼出 / 隐藏快捷键：Ctrl + Shift + Space · 右键托盘图标可随时退出
-                    </div>
                   </div>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void tauriOpenExternal(
+                        DEFAULT_CLOUD_ORIGIN || 'https://newhomepage-desk.pages.dev'
+                      )
+                    }
+                    className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-sky-300" />
+                    在浏览器打开完整 newHomePage 网页版
+                  </button>
+                  <div className="text-[10px] text-white/50 text-center">
+                    点击桌面其他位置自动收回（点顶栏图钉可钉住）· 全局快捷键 Ctrl+Shift+Space
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -520,15 +622,15 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
                       }
                     >
                       <span className="scale-90">{info.icon}</span>
-                      <span className="max-w-[90px] truncate">{card.title || info.title}</span>
+                      <span className="max-w-[96px] truncate">{card.title || info.title}</span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Tab Body: Overview OR Live Mounted Card */}
+              {/* Tab Body: Overview OR Scrollable Live Mounted Card */}
               {!activeMountedCard ? (
-                <div className="flex-1 min-h-0 overflow-y-auto nhp-scroll space-y-2.5 pr-0.5">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain nhp-scroll space-y-2.5 pr-0.5">
                   {/* Pomodoro & Sound Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-white/[0.06] rounded-2xl p-3">
                     <div className="flex items-center gap-2.5">
@@ -602,36 +704,82 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
                     </div>
                   </div>
 
-                  {/* Quick Glance 2x2 Grid */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
-                          <Droplets className="w-3.5 h-3.5" /> 今日饮水
+                  {/* Quick Hydration Strip with Selectable Amounts + Custom ml */}
+                  <div className="bg-white/[0.06] rounded-2xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
+                        <Droplets className="w-3.5 h-3.5" /> 今日饮水
+                      </span>
+                      <span className="tabular-nums font-semibold">
+                        {snapshot.waterMl}{' '}
+                        <span className="text-[11px] font-normal text-white/55">
+                          / {snapshot.waterGoal} ml ({snapshot.waterPct}%)
                         </span>
-                        <span className="tabular-nums text-white/75">{snapshot.waterPct}%</span>
-                      </div>
-                      <div className="text-xs font-semibold tabular-nums">
-                        {snapshot.waterMl} / {snapshot.waterGoal} ml
-                      </div>
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-sky-400 transition-all"
+                        style={{ width: `${snapshot.waterPct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {QUICK_WATER_AMOUNTS.map((ml) => (
+                        <button
+                          key={ml}
+                          type="button"
+                          onClick={() => quickAddWater(ml)}
+                          className="flex-1 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 text-[11px] font-semibold tabular-nums cursor-pointer transition-transform active:scale-95"
+                        >
+                          +{ml}ml
+                        </button>
+                      ))}
                       <button
                         type="button"
-                        onClick={() => quickAddWater(250)}
-                        className="w-full py-1.5 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 text-[11px] font-semibold cursor-pointer"
+                        onClick={() => setCustomWaterOpen((v) => !v)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] text-white/85 font-medium cursor-pointer shrink-0"
+                        title="自定义饮水毫升数"
                       >
-                        + 喝一杯 250ml
+                        自定义
                       </button>
                     </div>
+                    {customWaterOpen && (
+                      <form onSubmit={handleCustomWaterSubmit} className="flex items-center gap-1.5 pt-0.5">
+                        <input
+                          autoFocus
+                          type="number"
+                          min={10}
+                          max={2000}
+                          value={customWaterMl}
+                          onChange={(e) => setCustomWaterMl(e.target.value)}
+                          placeholder="输入毫升数（如 600）…"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-black/30 border border-sky-400/40 text-xs text-white tabular-nums outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!customWaterMl}
+                          className="px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> 记录
+                        </button>
+                      </form>
+                    )}
+                  </div>
 
+                  {/* Quick Glance 3 Tiles: Protein + Todo + Snippet */}
+                  <div className="grid grid-cols-3 gap-2">
                     <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-emerald-300 font-semibold">🥩 蛋白质进度</span>
+                        <span className="text-emerald-300 font-semibold">🥩 蛋白质</span>
                         <span className="tabular-nums text-white/75">{snapshot.proteinPct}%</span>
                       </div>
                       <div className="text-xs font-semibold tabular-nums">
-                        {snapshot.proteinG}g / {snapshot.proteinGoal}g
+                        {snapshot.proteinG}g
+                        <span className="text-[10px] font-normal text-white/50">
+                          /{snapshot.proteinGoal}g
+                        </span>
                       </div>
-                      <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                         <div
                           className="h-full rounded-full bg-emerald-400 transition-all"
                           style={{ width: `${snapshot.proteinPct}%` }}
@@ -641,16 +789,16 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
 
                     <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-amber-300 font-semibold">下一条待办</span>
-                        <span className="text-white/50 tabular-nums">{snapshot.pendingTodos} 项</span>
+                        <span className="text-amber-300 font-semibold">待办</span>
+                        <span className="text-white/50 tabular-nums">{snapshot.pendingTodos}项</span>
                       </div>
                       {privacyMode ? (
-                        <div className="text-[11px] text-white/50 flex items-center gap-1 py-1">
-                          <EyeOff className="w-3.5 h-3.5 text-amber-300 shrink-0" /> 演示保护已隐藏
+                        <div className="text-[10px] text-white/50 flex items-center gap-1 py-1">
+                          <EyeOff className="w-3 h-3 text-amber-300 shrink-0" /> 已隐藏
                         </div>
                       ) : nextTodo ? (
                         <>
-                          <div className="text-xs text-white/90 line-clamp-2 leading-snug">
+                          <div className="text-[11px] text-white/90 line-clamp-2 leading-snug">
                             {nextTodo.text}
                           </div>
                           <button
@@ -660,34 +808,34 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
                                 prev.map((a) => (a.id === nextTodo.id ? { ...a, done: true } : a))
                               )
                             }
-                            className="w-full py-1 rounded-lg bg-white/10 hover:bg-emerald-500/30 text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                            className="w-full py-1 rounded-lg bg-white/10 hover:bg-emerald-500/30 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <Check className="w-3 h-3" /> 标记完成
+                            <Check className="w-3 h-3" /> 完成
                           </button>
                         </>
                       ) : (
-                        <div className="text-xs text-emerald-300">全部完成 ✨</div>
+                        <div className="text-[11px] text-emerald-300">已清零 ✨</div>
                       )}
                     </div>
 
                     <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-violet-300 font-semibold">快捷暂存</span>
-                        <span className="text-white/50 tabular-nums">{(state.data.snippets || []).length} 条</span>
+                        <span className="text-violet-300 font-semibold">暂存条</span>
+                        <span className="text-white/50 tabular-nums">{(state.data.snippets || []).length}</span>
                       </div>
                       {privacyMode ? (
-                        <div className="text-[11px] text-white/50 flex items-center gap-1 py-1">
-                          <EyeOff className="w-3.5 h-3.5 text-amber-300 shrink-0" /> 演示保护已隐藏
+                        <div className="text-[10px] text-white/50 flex items-center gap-1 py-1">
+                          <EyeOff className="w-3 h-3 text-amber-300 shrink-0" /> 已隐藏
                         </div>
                       ) : topSnippet ? (
                         <>
-                          <div className="text-[11px] text-white/85 line-clamp-2 leading-snug font-mono">
+                          <div className="text-[10px] text-white/85 line-clamp-2 leading-snug font-mono">
                             {topSnippet.content}
                           </div>
                           <button
                             type="button"
                             onClick={() => void handleCopySnippet()}
-                            className="w-full py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                            className="w-full py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             {copiedId === topSnippet.id ? (
                               <>
@@ -695,23 +843,21 @@ export const FloatingIslandContent: React.FC<FloatingIslandContentProps> = ({
                               </>
                             ) : (
                               <>
-                                <ClipboardCopy className="w-3 h-3" /> 一键复制
+                                <ClipboardCopy className="w-3 h-3" /> 复制
                               </>
                             )}
                           </button>
                         </>
                       ) : (
-                        <div className="text-[11px] text-white/50">暂无片段</div>
+                        <div className="text-[10px] text-white/50">暂无片段</div>
                       )}
                     </div>
                   </div>
                 </div>
               ) : (
-                /* Real Mounted Card Panel */
-                <div className="relative flex-1 min-h-0 nhp-surface rounded-2xl p-3.5 text-[var(--nhp-text)] overflow-y-auto nhp-scroll flex flex-col">
-                  <div
-                    className={`flex-1 min-h-0 flex flex-col ${isCardMasked ? 'nhp-privacy-blur' : ''}`}
-                  >
+                /* Real Mounted Card Panel — True Vertical Scrollable Viewport */
+                <div className="relative flex-1 min-h-0 nhp-surface rounded-2xl p-3.5 text-[var(--nhp-text)] overflow-y-auto overscroll-contain nhp-scroll">
+                  <div className={isCardMasked ? 'nhp-privacy-blur' : ''}>
                     {renderedActiveCard?.body}
                   </div>
                   {isCardMasked && (
