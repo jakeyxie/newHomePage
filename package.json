@@ -8,6 +8,7 @@
     "dev": "vite",
     "build:web": "node scripts/build-target.mjs web",
     "build:ext": "node scripts/build-target.mjs ext",
+    "build:desktop": "node scripts/build-target.mjs web && cargo build --release --manifest-path src-tauri/Cargo.toml",
     "build": "node scripts/build-target.mjs web && node scripts/build-target.mjs ext",
     "preview": "vite preview --outDir dist-web",
     "icons": "python scripts/generate_icons.py",

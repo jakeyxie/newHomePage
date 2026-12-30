@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "newHomePage",
   "short_name": "newHomePage",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "将高频效率工具焊进浏览器第一屏：顶部灵动岛与桌面置顶胶囊、演示保护、AI 额度监控、快捷暂存条、白噪音番茄钟、年度专注热力图与三端账号云同步。",
   "icons": {
     "16": "icons/icon-16.png",

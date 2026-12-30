@@ -325,6 +325,10 @@ export function createDefaultState(): PersistedAppState {
           copiedCount: 0,
         },
       ],
+      island: {
+        pills: ['clock', 'weather', 'pomodoro', 'audio', 'hydration', 'protein', 'todo'],
+        mountedCardIds: ['c-agenda', 'c-sound', 'c-hydration', 'c-meals', 'c-snippets', 'c-ai-quota'],
+      },
     },
   };
 }

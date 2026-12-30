@@ -16,6 +16,7 @@ import { PiPPortalHost, supportsDocumentPiP, syncStylesToWindow } from './compon
 import { TopBar } from './components/TopBar';
 import { ZenOverlay } from './components/ZenOverlay';
 import { fetchSharedTemplate, resolveShareOrigin } from './services/shareService';
+import { isTauriDesktop } from './services/tauriBridge';
 import { AppProvider, useApp } from './store/AppContext';
 import type { ShareTemplatePayload } from './types';
 
@@ -28,8 +29,9 @@ function parseUrlParams() {
         .map((s) => s.trim())
         .filter(Boolean)
     : [];
+  const desktopIsland = params.get('desktop') === 'island';
   const inviteCode = (params.get('invite') || '').trim();
-  return { floatIds, inviteCode };
+  return { floatIds, desktopIsland, inviteCode };
 }
 
 interface WorkspaceProps {
@@ -157,8 +159,20 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
 };
 
 export function App() {
-  const { floatIds, inviteCode } = useMemo(() => parseUrlParams(), []);
+  const { floatIds, desktopIsland, inviteCode } = useMemo(() => parseUrlParams(), []);
+  const isDesktopIslandMode = desktopIsland || isTauriDesktop();
   const [focusReportOpen, setFocusReportOpen] = useState(false);
+
+  // Ensure completely transparent frameless background when running as Windows Desktop Dynamic Island
+  useEffect(() => {
+    if (!isDesktopIslandMode) return;
+    document.documentElement.classList.add('nhp-desktop-island');
+    document.body.style.backgroundColor = 'transparent';
+    document.body.style.backgroundImage = 'none';
+    return () => {
+      document.documentElement.classList.remove('nhp-desktop-island');
+    };
+  }, [isDesktopIslandMode]);
 
   // Document Picture-in-Picture (Always-on-Top Chrome floating window / Dynamic Island) state
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
@@ -255,8 +269,8 @@ export function App() {
       }
 
       const win = await window.documentPictureInPicture.requestWindow({
-        width: 468,
-        height: 96,
+        width: 560,
+        height: 82,
       });
 
       win.document.title = 'newHomePage · 灵动岛';
@@ -293,7 +307,12 @@ export function App() {
       pipCardIds={pipCardIds}
       pipMode={pipMode}
     >
-      {floatIds.length > 0 ? (
+      {isDesktopIslandMode ? (
+        <>
+          <FloatWindowView cardIds={['island']} desktopMode />
+          <FocusReportModal open={focusReportOpen} onClose={() => setFocusReportOpen(false)} />
+        </>
+      ) : floatIds.length > 0 ? (
         <>
           <FloatWindowView cardIds={floatIds} />
           <FocusReportModal open={focusReportOpen} onClose={() => setFocusReportOpen(false)} />

@@ -8,27 +8,35 @@ import { supportsDocumentPiP } from './PiPPortalHost';
 
 interface FloatWindowViewProps {
   cardIds: string[];
+  desktopMode?: boolean;
 }
 
-export const FloatWindowView: React.FC<FloatWindowViewProps> = ({ cardIds }) => {
+export const FloatWindowView: React.FC<FloatWindowViewProps> = ({
+  cardIds,
+  desktopMode = false,
+}) => {
   const { state, floatCardsInPiP } = useApp();
-  const [islandExpanded, setIslandExpanded] = useState(true);
+  // Desktop native Dynamic Island starts cleanly collapsed as a sleek top capsule; popup window starts expanded
+  const [islandExpanded, setIslandExpanded] = useState(!desktopMode);
 
   if (cardIds.length === 1 && cardIds[0] === 'island') {
     const toggle = () => {
       const next = !islandExpanded;
       setIslandExpanded(next);
-      try {
-        window.resizeTo(468, next ? 440 : 124);
-      } catch {
-        // ignore if popup resize restricted
+      if (!desktopMode) {
+        try {
+          window.resizeTo(580, next ? 540 : 120);
+        } catch {
+          // ignore if popup resize restricted
+        }
       }
     };
     return (
       <FloatingIslandContent
         expanded={islandExpanded}
         onToggleExpand={toggle}
-        onClose={() => window.close()}
+        onClose={desktopMode ? undefined : () => window.close()}
+        desktopMode={desktopMode}
       />
     );
   }

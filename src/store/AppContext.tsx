@@ -178,6 +178,15 @@ function normalizeState(raw: PersistedAppState | null): PersistedAppState {
       },
       aiQuotas: Array.isArray(raw.data?.aiQuotas) ? raw.data.aiQuotas : def.data.aiQuotas,
       snippets: Array.isArray(raw.data?.snippets) ? raw.data.snippets : def.data.snippets,
+      island: {
+        pills:
+          Array.isArray(raw.data?.island?.pills) && raw.data.island.pills.length > 0
+            ? raw.data.island.pills
+            : def.data.island.pills,
+        mountedCardIds: Array.isArray(raw.data?.island?.mountedCardIds)
+          ? raw.data.island.mountedCardIds
+          : def.data.island.mountedCardIds,
+      },
     },
     boards: raw.boards,
     activeBoardId: raw.boards.some((b) => b.id === raw.activeBoardId)
@@ -326,7 +335,10 @@ export const AppProvider: React.FC<{
     root.style.setProperty('--nhp-glass-opacity', String(theme.glassOpacity));
 
     const preset = WALLPAPER_PRESETS.find((w) => w.id === theme.wallpaperId);
-    if (theme.customWallpaperUrl.trim()) {
+    if (document.documentElement.classList.contains('nhp-desktop-island')) {
+      document.body.style.backgroundColor = 'transparent';
+      document.body.style.backgroundImage = 'none';
+    } else if (theme.customWallpaperUrl.trim()) {
       document.body.style.backgroundColor = '#0f172a';
       document.body.style.backgroundImage = `linear-gradient(rgba(10,14,24,0.34), rgba(10,14,24,0.34)), url("${theme.customWallpaperUrl.trim()}")`;
       document.body.style.backgroundSize = 'cover';

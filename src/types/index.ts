@@ -255,6 +255,23 @@ export interface SnippetItem {
   copiedCount?: number;
 }
 
+export type IslandPillWidgetId =
+  | 'clock'
+  | 'weather'
+  | 'pomodoro'
+  | 'audio'
+  | 'hydration'
+  | 'protein'
+  | 'todo'
+  | 'countdown'
+  | 'ai-quota'
+  | 'habits';
+
+export interface IslandConfig {
+  pills: IslandPillWidgetId[];
+  mountedCardIds: string[];
+}
+
 export interface SoundConfig {
   rain: number;
   wind: number;
@@ -317,6 +334,7 @@ export interface CardDataStore {
   sanitizerDraft: string;
   aiQuotas: AIQuotaItem[];
   snippets: SnippetItem[];
+  island: IslandConfig;
 }
 
 export type SyncProviderType = 'none' | 'account' | 'cloudflare' | 'supabase' | 'webdav';

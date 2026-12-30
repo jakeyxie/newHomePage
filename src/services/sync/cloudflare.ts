@@ -1,12 +1,20 @@
 import type { PersistedAppState, SyncConfig } from '../../types';
+import { DEFAULT_CLOUD_ORIGIN } from '../shareService';
 import type { RemoteSyncPayload, SyncProvider } from './types';
 
 function normalizeEndpoint(endpoint: string): string {
   const trimmed = endpoint.trim().replace(/\/+$/, '');
   if (!trimmed) {
     // Same-origin mode when deployed directly on Cloudflare Pages (ideal for iOS PWA)
-    if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol.startsWith('http') &&
+      !window.location.hostname.includes('localhost')
+    ) {
       return `${window.location.origin}/api/sync`;
+    }
+    if (DEFAULT_CLOUD_ORIGIN) {
+      return `${DEFAULT_CLOUD_ORIGIN}/api/sync`;
     }
     return '';
   }

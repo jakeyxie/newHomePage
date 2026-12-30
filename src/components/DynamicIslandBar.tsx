@@ -5,22 +5,42 @@ import {
   ChevronUp,
   ClipboardCopy,
   Droplets,
+  Eye,
   EyeOff,
   Focus,
   Pause,
   Pin,
   Play,
   RotateCcw,
+  Settings2,
   Shield,
   ShieldOff,
+  Sparkles,
   Sunrise,
   Sunset,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { calculateNutritionTargets } from '../services/nutritionService';
-import { getWeatherMeta } from '../services/weatherUtils';
+import {
+  computeIslandSnapshot,
+  DEFAULT_ISLAND_CONFIG,
+  resolveMountedIslandCards,
+} from '../services/islandMetrics';
 import { useApp } from '../store/AppContext';
+import type { CardType } from '../types';
+import { renderCardContent } from './cards/CardRegistry';
+import { IslandPillsRow } from './IslandPillsRow';
+import { IslandEditorModal } from './modals/IslandEditorModal';
+
+const SENSITIVE_CARD_TYPES = new Set<CardType>([
+  'daily-agenda',
+  'follow-ups',
+  'notes',
+  'subscriptions',
+  'snippets',
+  'ai-quota',
+  'text-sanitizer',
+]);
 
 function formatMMSS(totalSec: number): string {
   const m = Math.floor(Math.max(0, totalSec) / 60);
@@ -48,6 +68,9 @@ export const DynamicIslandBar: React.FC = () => {
   } = useApp();
 
   const [expanded, setExpanded] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<string>('overview');
+  const [tempRevealCard, setTempRevealCard] = useState(false);
   const [clockText, setClockText] = useState('');
   const [dateLabel, setDateLabel] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -68,7 +91,11 @@ export const DynamicIslandBar: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!expanded) return;
+    setTempRevealCard(false);
+  }, [activeTab, privacyMode]);
+
+  useEffect(() => {
+    if (!expanded || editorOpen) return;
     const onOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setExpanded(false);
@@ -83,53 +110,34 @@ export const DynamicIslandBar: React.FC = () => {
       document.removeEventListener('mousedown', onOutside);
       document.removeEventListener('keydown', onKey);
     };
-  }, [expanded]);
+  }, [expanded, editorOpen]);
 
-  const weather = state.data.weather;
-  const weatherMeta = useMemo(() => getWeatherMeta(weather.weatherCode), [weather.weatherCode]);
-  const waterGoal = useMemo(
-    () => calculateNutritionTargets(state.data.bodyProfile).waterMl,
-    [state.data.bodyProfile]
+  const islandConfig = state.data.island || DEFAULT_ISLAND_CONFIG;
+  const snapshot = useMemo(() => computeIslandSnapshot(state, todayIso), [state, todayIso]);
+  const mountedCards = useMemo(() => resolveMountedIslandCards(state), [state]);
+
+  // Reset activeTab to overview if the mounted card was removed
+  const activeMountedCard = useMemo(
+    () => mountedCards.find((c) => c.id === activeTab) || null,
+    [mountedCards, activeTab]
   );
-  const todayWater = state.data.hydration.dailyMl[todayIso] || 0;
-  const waterPct = Math.min(100, Math.round((todayWater / Math.max(1, waterGoal)) * 100));
 
   const nextTodo = useMemo(() => {
     const pending = state.data.agenda.filter((a) => !a.done);
-    const withAlarm = pending.find((a) => a.alarmEnabled && a.dueDate && a.remindTime);
-    if (withAlarm) return withAlarm;
-    const todayItems = pending.find((a) => a.period !== 'backlog');
-    return todayItems || pending[0] || null;
-  }, [state.data.agenda]);
-
-  const pendingCount = useMemo(
-    () => state.data.agenda.filter((a) => !a.done).length,
-    [state.data.agenda]
-  );
-
-  const pinnedQuota = useMemo(() => {
-    const list = state.data.aiQuotas || [];
     return (
-      list.find((q) => q.pinnedToIsland && q.balance !== null && q.balance !== undefined) ||
-      list.find((q) => q.balance !== null && q.balance !== undefined) ||
+      pending.find((a) => a.alarmEnabled && a.dueDate && a.remindTime) ||
+      pending.find((a) => a.period !== 'backlog') ||
+      pending[0] ||
       null
     );
-  }, [state.data.aiQuotas]);
+  }, [state.data.agenda]);
 
   const topSnippet = useMemo(() => {
     const list = state.data.snippets || [];
     return list.find((s) => s.pinned) || list[0] || null;
   }, [state.data.snippets]);
 
-  const isTimerActive = pomodoro.running || pomodoro.secondsLeft < pomodoro.totalSeconds;
-
-  const formatQuotaShort = (q: NonNullable<typeof pinnedQuota>) => {
-    if (q.balance === null || q.balance === undefined) return '--';
-    if (q.currency === '%') return `${Math.round(q.balance)}%`;
-    if (q.currency === 'CNY') return `¥${Number(q.balance).toFixed(q.balance >= 100 ? 0 : 1)}`;
-    if (q.currency === 'USD') return `$${Number(q.balance).toFixed(2)}`;
-    return `${q.balance} ${q.currency}`;
-  };
+  const weather = state.data.weather;
 
   const handleCopySnippet = async () => {
     if (!topSnippet || privacyMode) return;
@@ -138,7 +146,7 @@ export const DynamicIslandBar: React.FC = () => {
       setCopiedId(topSnippet.id);
       window.setTimeout(() => setCopiedId(null), 1600);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
@@ -148,6 +156,18 @@ export const DynamicIslandBar: React.FC = () => {
       prev.map((a) => (a.id === nextTodo.id ? { ...a, done: true } : a))
     );
   };
+
+  const renderedActiveCard = useMemo(() => {
+    if (!activeMountedCard) return null;
+    return renderCardContent(activeMountedCard);
+  }, [activeMountedCard]);
+
+  const isCardMasked = Boolean(
+    activeMountedCard &&
+      privacyMode &&
+      SENSITIVE_CARD_TYPES.has(activeMountedCard.type) &&
+      !tempRevealCard
+  );
 
   return (
     <div ref={containerRef} className="relative flex justify-center z-30">
@@ -163,307 +183,316 @@ export const DynamicIslandBar: React.FC = () => {
           }
         }}
         aria-expanded={expanded}
-        title="点击展开灵动岛控制中心"
-        className="nhp-island-pill inline-flex items-center gap-2 sm:gap-2.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs cursor-pointer select-none max-w-full"
+        title="点击展开灵动岛控制中心（支持自定义微件与挂载任意卡片）"
+        className="nhp-island-pill inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-full text-xs cursor-pointer select-none max-w-full"
       >
-        {/* Clock */}
-        <span className="font-bold tracking-tight tabular-nums text-[13px] text-white shrink-0">
-          {clockText || '--:--'}
-        </span>
+        <IslandPillsRow
+          pills={islandConfig.pills}
+          clockText={clockText}
+          snapshot={snapshot}
+          pomodoro={pomodoro}
+          audioPlaying={audioPlaying}
+          privacyMode={privacyMode}
+          onTogglePomodoro={togglePomodoro}
+          onToggleAudio={toggleAudio}
+        />
 
-        <span className="w-px h-3 bg-white/15 shrink-0" />
-
-        {/* Weather Mini Pill */}
-        <span
-          className="inline-flex items-center gap-1 text-[12px] text-white/90 tabular-nums shrink-0"
-          title={`${weather.city} · ${weatherMeta.label}`}
-        >
-          <span>{weatherMeta.emoji}</span>
-          <span>{weather.temp}°</span>
-        </span>
-
-        {/* Pomodoro Live Countdown Pill */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            togglePomodoro();
-          }}
-          title={pomodoro.running ? '点击暂停番茄钟' : '点击开始专注'}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums cursor-pointer transition-colors shrink-0"
-          style={
-            pomodoro.running
-              ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
-              : isTimerActive
-                ? { background: 'rgba(255,255,255,0.16)', color: '#fff' }
-                : { background: 'rgba(255,255,255,0.09)', color: 'rgba(255,255,255,0.85)' }
-          }
-        >
-          {pomodoro.running ? (
-            <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-          ) : (
-            <Play className="w-2.5 h-2.5 fill-current" />
-          )}
-          <span>{formatMMSS(pomodoro.secondsLeft)}</span>
-        </button>
-
-        {/* Audio Visualizer Bars */}
-        {audioPlaying && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleAudio();
-            }}
-            title="白噪音播放中，点击静音"
-            className="inline-flex items-end gap-[2px] h-3.5 px-1 cursor-pointer shrink-0"
-            style={{ color: 'var(--nhp-accent)' }}
-          >
-            <span className="nhp-eq-bar w-[2.5px] h-3 rounded-full bg-current" style={{ animationDelay: '0ms' }} />
-            <span className="nhp-eq-bar w-[2.5px] h-3.5 rounded-full bg-current" style={{ animationDelay: '220ms' }} />
-            <span className="nhp-eq-bar w-[2.5px] h-2.5 rounded-full bg-current" style={{ animationDelay: '440ms' }} />
-          </button>
-        )}
-
-        {/* Hydration Quick Pill (hidden on tiny screens) */}
-        <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-sky-300 tabular-nums shrink-0">
-          <Droplets className="w-3 h-3" />
-          <span>{waterPct}%</span>
-        </span>
-
-        {/* Pinned AI Quota Pill (hidden on mobile or when Privacy Mode is on) */}
-        {pinnedQuota && !privacyMode && (
-          <span
-            className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[11px] text-emerald-300 tabular-nums max-w-[130px] truncate shrink-0"
-            title={`AI 额度监控：${pinnedQuota.name}`}
-          >
-            <span className="truncate">{pinnedQuota.name.replace(/\s*API$/i, '')}</span>
-            <span className="font-semibold">{formatQuotaShort(pinnedQuota)}</span>
-          </span>
-        )}
-
-        {/* Privacy Mode Indicator */}
-        {privacyMode && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[11px] font-semibold shrink-0">
-            <EyeOff className="w-3 h-3" />
-            <span className="hidden sm:inline">演示保护</span>
-          </span>
-        )}
-
-        {/* Pending Count badge if not showing quota */}
-        {!privacyMode && pendingCount > 0 && !pinnedQuota && (
-          <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] text-white/80 tabular-nums shrink-0">
-            {pendingCount} 待办
-          </span>
-        )}
-
-        <span className="text-white/60 shrink-0">
+        <span className="text-white/55 shrink-0 ml-0.5">
           {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </span>
       </div>
 
       {/* Expanded Dynamic Island Control Panel */}
       {expanded && (
-        <div className="nhp-island-pop nhp-island-pill absolute left-1/2 top-[calc(100%+10px)] w-[min(94vw,520px)] rounded-3xl p-4 text-white z-40">
-          {/* Header: Date + Weather Sunrise/Sunset + Quick Launch */}
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+        <div className="nhp-island-pop nhp-island-pill absolute left-1/2 top-[calc(100%+10px)] w-[min(95vw,580px)] rounded-3xl p-4 text-white z-40 flex flex-col gap-3">
+          {/* Header: Date + Weather Sunrise/Sunset + Customize Gear */}
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold text-white">{dateLabel}</span>
+              <span className="text-xs font-semibold text-white shrink-0">{dateLabel}</span>
               <span className="text-[11px] text-white/65 truncate">
-                {weather.city} {weatherMeta.emoji} {weather.temp}° {weatherMeta.label}
+                {weather.city} {snapshot.weatherEmoji} {weather.temp}° {snapshot.weatherLabel}
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-white/65 shrink-0 tabular-nums">
+
+            <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
               {weather.sunrise && (
-                <span className="hidden sm:inline-flex items-center gap-0.5" title="今日日出">
+                <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] text-white/65" title="今日日出">
                   <Sunrise className="w-3 h-3 text-amber-300" />
                   {weather.sunrise}
                 </span>
               )}
               {weather.sunset && (
-                <span className="hidden sm:inline-flex items-center gap-0.5" title="今日日落">
+                <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] text-white/65" title="今日日落">
                   <Sunset className="w-3 h-3 text-orange-400" />
                   {weather.sunset}
                 </span>
               )}
-            </div>
-          </div>
-
-          {/* Row 1: Pomodoro & Sound Controller */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 bg-white/[0.06] rounded-2xl p-3">
-            <div className="flex items-center gap-3">
-              <div className="text-2xl font-bold tabular-nums tracking-tight">
-                {formatMMSS(pomodoro.secondsLeft)}
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => switchPomodoroPhase('focus')}
-                    className="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer"
-                    style={
-                      pomodoro.phase === 'focus'
-                        ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
-                        : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)' }
-                    }
-                  >
-                    专注
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchPomodoroPhase('break')}
-                    className="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer"
-                    style={
-                      pomodoro.phase === 'break'
-                        ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
-                        : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)' }
-                    }
-                  >
-                    休息
-                  </button>
-                </div>
-                <span className="text-[10px] text-white/55">
-                  今日已完成 {state.data.sound.completedSessionsToday} 个番茄
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={togglePomodoro}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
+                onClick={() => setEditorOpen(true)}
+                title="自定义灵动岛胶囊微件与挂载卡片"
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer"
               >
-                {pomodoro.running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                {pomodoro.running ? '暂停' : '开始'}
-              </button>
-              <button
-                type="button"
-                onClick={resetPomodoro}
-                title="重置倒计时"
-                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 inline-flex items-center justify-center cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleAudio}
-                title={audioPlaying ? '关闭白噪音' : '播放白噪音'}
-                className="w-8 h-8 rounded-xl inline-flex items-center justify-center cursor-pointer"
-                style={
-                  audioPlaying
-                    ? { background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }
-                    : { background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.8)' }
-                }
-              >
-                {audioPlaying ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setExpanded(false);
-                  setZenMode(true);
-                }}
-                title="进入沉浸专注"
-                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 inline-flex items-center justify-center cursor-pointer"
-              >
-                <Focus className="w-3.5 h-3.5" />
+                <Settings2 className="w-3 h-3 text-amber-300" />
+                <span>编辑</span>
               </button>
             </div>
           </div>
 
-          {/* Row 2: 3 Quick Glance Tiles */}
-          <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {/* Hydration Quick Add */}
-            <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
-                  <Droplets className="w-3.5 h-3.5" /> 饮水
-                </span>
-                <span className="tabular-nums text-white/75">{waterPct}%</span>
-              </div>
-              <div className="text-xs font-semibold tabular-nums">
-                {todayWater} <span className="text-[10px] font-normal text-white/55">/ {waterGoal} ml</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => quickAddWater(250)}
-                className="w-full py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 text-[11px] font-semibold cursor-pointer"
-              >
-                + 喝一杯 250ml
-              </button>
-            </div>
+          {/* Dynamic Tabs: Overview + User-Mounted Cards */}
+          <div className="flex items-center gap-1 overflow-x-auto nhp-scroll pb-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('overview')}
+              className="px-2.5 py-1 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+              style={
+                !activeMountedCard
+                  ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                  : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.78)' }
+              }
+            >
+              <Sparkles className="w-3 h-3" /> 总览
+            </button>
 
-            {/* Next Todo */}
-            <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-amber-300 font-semibold">下一条待办</span>
-                <span className="text-white/50 tabular-nums">{pendingCount} 项</span>
-              </div>
-              {privacyMode ? (
-                <div className="text-[11px] text-white/50 flex items-center gap-1 py-1">
-                  <EyeOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  演示保护已隐藏
+            {mountedCards.map((card) => {
+              const info = renderCardContent(card);
+              const active = activeMountedCard?.id === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => setActiveTab(card.id)}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+                  style={
+                    active
+                      ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                      : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.78)' }
+                  }
+                >
+                  <span className="scale-90">{info.icon}</span>
+                  <span className="max-w-[96px] truncate">{card.title || info.title}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Body: Overview OR Real Mounted Card */}
+          {!activeMountedCard ? (
+            <div className="space-y-2.5">
+              {/* Focus & Sound Controller */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white/[0.06] rounded-2xl p-3">
+                <div className="flex items-center gap-3">
+                  <div className="text-2xl font-bold tabular-nums tracking-tight">
+                    {formatMMSS(pomodoro.secondsLeft)}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => switchPomodoroPhase('focus')}
+                        className="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer"
+                        style={
+                          pomodoro.phase === 'focus'
+                            ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                            : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)' }
+                        }
+                      >
+                        专注
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchPomodoroPhase('break')}
+                        className="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer"
+                        style={
+                          pomodoro.phase === 'break'
+                            ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                            : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)' }
+                        }
+                      >
+                        休息
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-white/55">
+                      今日已完成 {state.data.sound.completedSessionsToday} 个番茄
+                    </span>
+                  </div>
                 </div>
-              ) : nextTodo ? (
-                <>
-                  <div className="text-xs text-white/90 line-clamp-2 leading-snug">
-                    {nextTodo.text}
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={togglePomodoro}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
+                  >
+                    {pomodoro.running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    {pomodoro.running ? '暂停' : '开始'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetPomodoro}
+                    title="重置倒计时"
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleAudio}
+                    title={audioPlaying ? '关闭白噪音' : '播放白噪音'}
+                    className="w-8 h-8 rounded-xl inline-flex items-center justify-center cursor-pointer"
+                    style={
+                      audioPlaying
+                        ? { background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }
+                        : { background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.8)' }
+                    }
+                  >
+                    {audioPlaying ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpanded(false);
+                      setZenMode(true);
+                    }}
+                    title="进入沉浸专注"
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Focus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Glance Tiles: Water + Protein + Todo + Snippet */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
+                      <Droplets className="w-3 h-3" /> 饮水
+                    </span>
+                    <span className="tabular-nums text-white/70">{snapshot.waterPct}%</span>
+                  </div>
+                  <div className="text-xs font-semibold tabular-nums">
+                    {snapshot.waterMl}
+                    <span className="text-[10px] font-normal text-white/50">/{snapshot.waterGoal}</span>
                   </div>
                   <button
                     type="button"
-                    onClick={handleCompleteNextTodo}
-                    className="w-full py-1 rounded-lg bg-white/10 hover:bg-emerald-500/30 text-[11px] text-white/90 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    onClick={() => quickAddWater(250)}
+                    className="w-full py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 text-[10px] font-semibold cursor-pointer"
                   >
-                    <Check className="w-3 h-3" /> 标记完成
+                    + 250ml
                   </button>
-                </>
-              ) : (
-                <div className="text-[11px] text-emerald-300 py-1">今日待办已全部清零 ✨</div>
-              )}
-            </div>
-
-            {/* Quick Snippet Copy */}
-            <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-violet-300 font-semibold">快捷暂存</span>
-                <span className="text-white/50 tabular-nums">{(state.data.snippets || []).length} 条</span>
-              </div>
-              {privacyMode ? (
-                <div className="text-[11px] text-white/50 flex items-center gap-1 py-1">
-                  <EyeOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  演示保护已隐藏
                 </div>
-              ) : topSnippet ? (
-                <>
-                  <div className="text-[11px] text-white/85 line-clamp-2 leading-snug font-mono">
-                    {topSnippet.content}
+
+                <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-emerald-300 font-semibold">🥩 蛋白</span>
+                    <span className="tabular-nums text-white/70">{snapshot.proteinPct}%</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopySnippet()}
-                    className="w-full py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] text-white/90 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    {copiedId === topSnippet.id ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-300" /> 已复制
-                      </>
-                    ) : (
-                      <>
-                        <ClipboardCopy className="w-3 h-3" /> 一键复制
-                      </>
-                    )}
-                  </button>
-                </>
-              ) : (
-                <div className="text-[11px] text-white/50 py-1">暂无暂存文本</div>
+                  <div className="text-xs font-semibold tabular-nums">
+                    {snapshot.proteinG}g
+                    <span className="text-[10px] font-normal text-white/50">/{snapshot.proteinGoal}g</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-all"
+                      style={{ width: `${snapshot.proteinPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-amber-300 font-semibold">待办</span>
+                    <span className="text-white/50 tabular-nums">{snapshot.pendingTodos}项</span>
+                  </div>
+                  {privacyMode ? (
+                    <div className="text-[10px] text-white/50 flex items-center gap-1 py-1">
+                      <EyeOff className="w-3 h-3 text-amber-300 shrink-0" /> 已隐藏
+                    </div>
+                  ) : nextTodo ? (
+                    <>
+                      <div className="text-[11px] text-white/90 line-clamp-2 leading-snug">
+                        {nextTodo.text}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCompleteNextTodo}
+                        className="w-full py-1 rounded-lg bg-white/10 hover:bg-emerald-500/30 text-[10px] text-white/90 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Check className="w-3 h-3" /> 完成
+                      </button>
+                    </>
+                  ) : (
+                    <div className="text-[11px] text-emerald-300">已清零 ✨</div>
+                  )}
+                </div>
+
+                <div className="bg-white/[0.06] rounded-2xl p-2.5 flex flex-col justify-between gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-violet-300 font-semibold">暂存条</span>
+                    <span className="text-white/50 tabular-nums">{(state.data.snippets || []).length}</span>
+                  </div>
+                  {privacyMode ? (
+                    <div className="text-[10px] text-white/50 flex items-center gap-1 py-1">
+                      <EyeOff className="w-3 h-3 text-amber-300 shrink-0" /> 已隐藏
+                    </div>
+                  ) : topSnippet ? (
+                    <>
+                      <div className="text-[10px] text-white/85 line-clamp-2 leading-snug font-mono">
+                        {topSnippet.content}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySnippet()}
+                        className="w-full py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] text-white/90 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedId === topSnippet.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-300" /> 已复制
+                          </>
+                        ) : (
+                          <>
+                            <ClipboardCopy className="w-3 h-3" /> 复制
+                          </>
+                        )}
+                      </button>
+                    </>
+                  ) : (
+                    <div className="text-[10px] text-white/50">暂无片段</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Live Mounted Card Container */
+            <div className="relative nhp-surface rounded-2xl p-3.5 text-[var(--nhp-text)] max-h-[360px] overflow-y-auto nhp-scroll flex flex-col">
+              <div
+                className={`flex-1 min-h-0 flex flex-col ${isCardMasked ? 'nhp-privacy-blur' : ''}`}
+              >
+                {renderedActiveCard?.body}
+              </div>
+              {isCardMasked && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl bg-[var(--nhp-card)]/40 backdrop-blur-[2px] p-4 text-center">
+                  <div className="nhp-surface rounded-2xl px-3.5 py-2.5 flex flex-col items-center gap-1.5">
+                    <Shield className="w-4 h-4 text-[var(--nhp-accent)]" />
+                    <div className="text-xs font-semibold text-[var(--nhp-text)]">演示保护中</div>
+                    <button
+                      type="button"
+                      onClick={() => setTempRevealCard(true)}
+                      className="px-2.5 py-1 rounded-lg nhp-tile text-[11px] font-medium text-[var(--nhp-text)] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" /> 临时查看
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
-          </div>
+          )}
 
           {/* Footer Action Pills */}
-          <div className="mt-3 pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={togglePrivacyMode}
@@ -475,7 +504,7 @@ export const DynamicIslandBar: React.FC = () => {
               }
             >
               {privacyMode ? <Shield className="w-3.5 h-3.5" /> : <ShieldOff className="w-3.5 h-3.5" />}
-              {privacyMode ? '关闭演示保护 (Alt+P)' : '开启演示保护 (Alt+P)'}
+              {privacyMode ? '关闭演示保护' : '演示保护 (Alt+P)'}
             </button>
 
             <div className="flex items-center gap-1.5">
@@ -500,12 +529,14 @@ export const DynamicIslandBar: React.FC = () => {
                 title="以独立无边框挂件窗打开灵动岛"
                 className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] text-white/85 cursor-pointer"
               >
-                独立窗口
+                独立窗
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <IslandEditorModal open={editorOpen} onClose={() => setEditorOpen(false)} />
     </div>
   );
 };

@@ -248,3 +248,12 @@ input[type="range"].nhp-range::-webkit-slider-thumb {
   pointer-events: none;
   transition: filter 220ms ease;
 }
+
+/* Native Windows Tauri Transparent Frameless Dynamic Island */
+html.nhp-desktop-island,
+html.nhp-desktop-island body {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  overflow: hidden;
+}

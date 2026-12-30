@@ -104,7 +104,7 @@ export const PiPPortalHost: React.FC<PiPPortalHostProps> = ({
       const next = !islandExpanded;
       setIslandExpanded(next);
       try {
-        pipWindow.resizeTo(468, next ? 430 : 96);
+        pipWindow.resizeTo(next ? 580 : 560, next ? 520 : 82);
       } catch {
         // OS or browser may ignore programmatic resize; content remains fully usable
       }

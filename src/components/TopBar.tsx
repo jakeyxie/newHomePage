@@ -96,12 +96,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Logo size={34} />
         </div>
 
-        {/* Center Dynamic Island Capsule */}
-        <div className="w-full xl:w-auto flex justify-center order-3 xl:order-2">
+        {/* Center Dynamic Island Capsule (always centered on its own row below 2xl so even 10 pills never push off-edge) */}
+        <div className="w-full 2xl:w-auto flex justify-center order-3 2xl:order-2">
           <DynamicIslandBar />
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 xl:order-3">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 2xl:order-3">
           <button
             type="button"
             onClick={togglePrivacyMode}
