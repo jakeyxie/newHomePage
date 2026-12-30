@@ -7,8 +7,10 @@ import {
   Globe,
   LayoutGrid,
   Palette,
+  Pin,
   Plus,
   Search,
+  Shield,
   X,
 } from 'lucide-react';
 import { SEARCH_ENGINES } from '../data/themes';
@@ -38,7 +40,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenTheme,
   onOpenSync,
 }) => {
-  const { state, setActiveBoardId, setZenMode } = useApp();
+  const {
+    state,
+    setActiveBoardId,
+    setZenMode,
+    privacyMode,
+    togglePrivacyMode,
+    floatIslandInPiP,
+  } = useApp();
   const [query, setQuery] = useState('');
   const [bookmarks, setBookmarks] = useState<FlatBookmark[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -113,6 +122,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // 4. Built-in Quick Actions
     const actions: PaletteEntry[] = [
       {
+        id: 'act-privacy',
+        title: privacyMode ? '关闭演示保护模式（恢复显示卡片）' : '开启演示保护模式（一键模糊隐私卡片）',
+        subtitle: '投屏 / 分享桌面时自动遮罩待办、便签、订阅账单与 AI 额度（快捷键 Alt+P）',
+        kind: 'action',
+        run: () => {
+          togglePrivacyMode();
+          onClose();
+        },
+      },
+      {
+        id: 'act-island',
+        title: '弹出桌面置顶灵动岛 (Always-on-Top)',
+        subtitle: '横向胶囊悬浮在所有桌面窗口最上方，随时控制番茄钟、喝水与暂存条',
+        kind: 'action',
+        run: () => {
+          onClose();
+          void floatIslandInPiP();
+        },
+      },
+      {
         id: 'act-zen',
         title: '进入沉浸专注模式 (Zen Mode)',
         subtitle: '隐藏杂项卡片，仅留时钟、白噪音与首要任务',
@@ -125,7 +154,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'act-add',
         title: '添加新卡片 / 打开 AI 卡片工坊',
-        subtitle: '浏览 13 张官方小组件或用 AI 一句话生成新卡片',
+        subtitle: '浏览官方效率小组件或用 AI 一句话生成新卡片',
         kind: 'action',
         run: () => {
           onClose();
@@ -184,6 +213,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     bookmarks,
     setActiveBoardId,
     setZenMode,
+    privacyMode,
+    togglePrivacyMode,
+    floatIslandInPiP,
     onClose,
     onOpenAddCard,
     onOpenTheme,
@@ -216,6 +248,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (kind === 'bookmark') return <Bookmark className="w-4 h-4 text-[var(--nhp-accent)]" />;
     if (kind === 'shortcut') return <Globe className="w-4 h-4 text-[var(--nhp-accent)]" />;
     if (kind === 'board') return <LayoutGrid className="w-4 h-4 text-[var(--nhp-muted)]" />;
+    if (id === 'act-privacy') return <Shield className="w-4 h-4 text-[var(--nhp-accent)]" />;
+    if (id === 'act-island') return <Pin className="w-4 h-4 text-[var(--nhp-accent)]" />;
     if (id === 'act-zen') return <Focus className="w-4 h-4 text-[var(--nhp-accent)]" />;
     if (id === 'act-add') return <Plus className="w-4 h-4 text-[var(--nhp-accent)]" />;
     if (id === 'act-theme') return <Palette className="w-4 h-4 text-[var(--nhp-accent)]" />;

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ExternalLink, Pin } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { renderCardContent } from './cards/CardRegistry';
+import { FloatingIslandContent } from './FloatingIslandContent';
 import { Logo } from './Logo';
 import { supportsDocumentPiP } from './PiPPortalHost';
 
@@ -11,6 +12,27 @@ interface FloatWindowViewProps {
 
 export const FloatWindowView: React.FC<FloatWindowViewProps> = ({ cardIds }) => {
   const { state, floatCardsInPiP } = useApp();
+  const [islandExpanded, setIslandExpanded] = useState(true);
+
+  if (cardIds.length === 1 && cardIds[0] === 'island') {
+    const toggle = () => {
+      const next = !islandExpanded;
+      setIslandExpanded(next);
+      try {
+        window.resizeTo(468, next ? 440 : 124);
+      } catch {
+        // ignore if popup resize restricted
+      }
+    };
+    return (
+      <FloatingIslandContent
+        expanded={islandExpanded}
+        onToggleExpand={toggle}
+        onClose={() => window.close()}
+      />
+    );
+  }
+
   const allCards = state.boards.flatMap((b) => b.cards);
 
   const selected = cardIds

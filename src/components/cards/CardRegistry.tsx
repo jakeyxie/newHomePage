@@ -3,9 +3,11 @@ import {
   BarChart3,
   Calendar,
   CheckSquare,
+  ClipboardList,
   Clock,
   CloudSun,
   Code2,
+  Cpu,
   CreditCard,
   Droplets,
   Eraser,
@@ -18,6 +20,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import type { BuiltInCardType, CardInstance, CardSize } from '../../types';
+import { AIQuotaCard } from './AIQuotaCard';
 import { CalendarCard } from './CalendarCard';
 import { CountdownCard } from './CountdownCard';
 import { CustomAICard } from './CustomAICard';
@@ -30,6 +33,7 @@ import { HydrationCard } from './HydrationCard';
 import { MealPlannerCard } from './MealPlannerCard';
 import { NotesCard } from './NotesCard';
 import { ShortcutsCard } from './ShortcutsCard';
+import { SnippetShelfCard } from './SnippetShelfCard';
 import { SoundPomodoroCard } from './SoundPomodoroCard';
 import { SubscriptionCard } from './SubscriptionCard';
 import { TextSanitizerCard } from './TextSanitizerCard';
@@ -126,9 +130,25 @@ export const CARD_CATALOG: CardCatalogMeta[] = [
     icon: <Flame className="w-3.5 h-3.5" />,
   },
   {
+    type: 'ai-quota',
+    title: 'AI 额度监控',
+    description: '实时监控 DeepSeek / OpenRouter / Kimi / 硅基流动 / New API 中转余额及手动订阅额度，可钉在灵动岛',
+    category: '专注与工具',
+    defaultSize: 'wide',
+    icon: <Cpu className="w-3.5 h-3.5" />,
+  },
+  {
+    type: 'snippets',
+    title: '快捷文本暂存条',
+    description: '三端云同步剪贴板收藏夹：一键从剪贴板存入、置顶高频命令与文案、点一下即复制',
+    category: '效率工作',
+    defaultSize: 'sm',
+    icon: <ClipboardList className="w-3.5 h-3.5" />,
+  },
+  {
     type: 'weather',
     title: '实时天气',
-    description: '免 Key 实时天气、城市搜索与未来 3 天温差条',
+    description: '免 Key 实时天气、城市搜索、日出日落时间、降水概率与 7 日温差预报',
     category: '生活日常',
     defaultSize: 'sm',
     icon: <CloudSun className="w-3.5 h-3.5" />,
@@ -224,5 +244,9 @@ export function renderCardContent(card: CardInstance): {
       return { title, icon, body: <MealPlannerCard /> };
     case 'hydration':
       return { title, icon, body: <HydrationCard /> };
+    case 'ai-quota':
+      return { title, icon, body: <AIQuotaCard /> };
+    case 'snippets':
+      return { title, icon, body: <SnippetShelfCard /> };
   }
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Cloud,
@@ -10,11 +10,13 @@ import {
   Palette,
   Pin,
   Search,
+  Shield,
+  ShieldOff,
   UserCircle2,
-  Volume2,
 } from 'lucide-react';
 import { SEARCH_ENGINES } from '../data/themes';
 import { useApp } from '../store/AppContext';
+import { DynamicIslandBar } from './DynamicIslandBar';
 import { Logo } from './Logo';
 
 interface TopBarProps {
@@ -46,26 +48,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     authSession,
     setSearchEngineId,
     setZenMode,
+    privacyMode,
+    togglePrivacyMode,
     syncStatus,
     syncConfig,
-    audioPlaying,
-    toggleAudio,
   } = useApp();
   const [query, setQuery] = useState('');
-  const [nowText, setNowText] = useState('');
-
-  useEffect(() => {
-    const updateClock = () => {
-      const d = new Date();
-      const wk = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      setNowText(`${d.getMonth() + 1}月${d.getDate()}日 周${wk} · ${hh}:${mm}`);
-    };
-    updateClock();
-    const t = window.setInterval(updateClock, 15000);
-    return () => window.clearInterval(t);
-  }, []);
 
   const activeEngine =
     SEARCH_ENGINES.find((e) => e.id === state.searchEngineId) || SEARCH_ENGINES[0];
@@ -102,36 +90,49 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="w-full max-w-[1340px] mx-auto px-4 sm:px-6 safe-top pt-4 pb-3">
-      {/* Top Row: Brand + Quick Utility Pills */}
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Top Row: Brand + Centered Dynamic Island + Quick Utility Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
+        <div className="flex items-center gap-3 min-w-0 order-1">
           <Logo size={34} />
-          <span className="hidden md:inline-flex items-center text-xs font-medium px-2.5 py-1 rounded-full nhp-tile text-[var(--nhp-muted)] tabular-nums">
-            {nowText}
-          </span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {audioPlaying && (
-            <button
-              type="button"
-              onClick={toggleAudio}
-              title="点击静音白噪音"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors"
-              style={{
-                background: 'var(--nhp-accent-soft)',
-                color: 'var(--nhp-accent)',
-              }}
+        {/* Center Dynamic Island Capsule */}
+        <div className="w-full xl:w-auto flex justify-center order-3 xl:order-2">
+          <DynamicIslandBar />
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 xl:order-3">
+          <button
+            type="button"
+            onClick={togglePrivacyMode}
+            title={privacyMode ? '关闭演示保护模式 (Alt+P)' : '开启演示保护模式：一键模糊隐私卡片 (Alt+P)'}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors"
+            style={
+              privacyMode
+                ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                : undefined
+            }
+          >
+            <span
+              className={
+                privacyMode
+                  ? 'inline-flex items-center gap-1.5'
+                  : 'inline-flex items-center gap-1.5 nhp-surface px-2.5 sm:px-3 py-1.5 -mx-2.5 sm:-mx-3 -my-1.5 rounded-full text-[var(--nhp-text)] hover:opacity-90'
+              }
             >
-              <Volume2 className="w-3.5 h-3.5 animate-pulse" />
-              <span className="hidden sm:inline">声景播放中</span>
-            </button>
-          )}
+              {privacyMode ? (
+                <Shield className="w-3.5 h-3.5" />
+              ) : (
+                <ShieldOff className="w-3.5 h-3.5" style={{ color: 'var(--nhp-accent)' }} />
+              )}
+              <span className="hidden sm:inline">{privacyMode ? '演示保护中' : '演示保护'}</span>
+            </span>
+          </button>
 
           <button
             type="button"
             onClick={onOpenFloat}
-            title="电脑桌面悬浮窗挂载（选择卡片置顶）"
+            title="电脑桌面悬浮窗 / 置顶灵动岛挂载"
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium nhp-surface text-[var(--nhp-text)] cursor-pointer hover:opacity-90"
           >
             <Pin className="w-3.5 h-3.5" style={{ color: 'var(--nhp-accent)' }} />

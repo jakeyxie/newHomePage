@@ -15,7 +15,9 @@ export type BuiltInCardType =
   | 'weather'
   | 'countdowns'
   | 'meal-planner'
-  | 'hydration';
+  | 'hydration'
+  | 'ai-quota'
+  | 'snippets';
 
 export type CardType = BuiltInCardType | 'custom-ai';
 
@@ -45,6 +47,8 @@ export interface Board {
 
 export type ThemeMode = 'cream' | 'dark' | 'glass';
 
+export type AmbientEffect = 'none' | 'rain' | 'snow' | 'auto';
+
 export interface ThemeConfig {
   mode: ThemeMode;
   accent: string;
@@ -52,6 +56,7 @@ export interface ThemeConfig {
   customWallpaperUrl: string;
   glassBlur: number;
   glassOpacity: number;
+  ambientEffect?: AmbientEffect;
 }
 
 // --- Card Data Schemas ---
@@ -200,13 +205,54 @@ export interface WeatherCache {
   apparentTemp: number;
   weatherCode: number;
   windSpeed: number;
+  humidity?: number;
+  sunrise?: string; // HH:mm
+  sunset?: string; // HH:mm
   daily: Array<{
     date: string;
     code: number;
     min: number;
     max: number;
+    precipProb?: number;
+    sunrise?: string;
+    sunset?: string;
   }>;
   updatedAt: number;
+}
+
+export type AIQuotaProviderType =
+  | 'deepseek'
+  | 'openrouter'
+  | 'moonshot'
+  | 'siliconflow'
+  | 'newapi'
+  | 'manual';
+
+export interface AIQuotaItem {
+  id: string;
+  name: string;
+  providerType: AIQuotaProviderType;
+  baseUrl?: string; // required for newapi / custom relay
+  userId?: string; // optional New-Api-User header
+  currency: string; // 'CNY' | 'USD' | '%'
+  balance?: number | null; // remaining balance or remaining %
+  used?: number | null;
+  total?: number | null;
+  resetCycle?: string; // e.g. '每月 1 日重置' / '5 小时滚动'
+  resetAt?: string; // optional ISO or YYYY-MM-DD HH:mm
+  status: 'idle' | 'ok' | 'error';
+  errorMsg?: string;
+  lastCheckedAt?: number;
+  pinnedToIsland?: boolean;
+}
+
+export interface SnippetItem {
+  id: string;
+  content: string;
+  label?: string;
+  pinned: boolean;
+  createdAt: number;
+  copiedCount?: number;
 }
 
 export interface SoundConfig {
@@ -269,6 +315,8 @@ export interface CardDataStore {
   sound: SoundConfig;
   focusLog: FocusLogData;
   sanitizerDraft: string;
+  aiQuotas: AIQuotaItem[];
+  snippets: SnippetItem[];
 }
 
 export type SyncProviderType = 'none' | 'account' | 'cloudflare' | 'supabase' | 'webdav';

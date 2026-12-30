@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlarmBanner } from './components/AlarmBanner';
+import { AmbientParticles } from './components/AmbientParticles';
 import { BentoGrid } from './components/BentoGrid';
 import { BottomDock } from './components/BottomDock';
 import { CommandPalette } from './components/CommandPalette';
@@ -36,6 +37,7 @@ interface WorkspaceProps {
   setFocusReportOpen: (v: boolean) => void;
   pipWindow: Window | null;
   pipMount: HTMLElement | null;
+  pipMode: 'cards' | 'island';
   pipCardIds: string[];
   closePiP: () => void;
   inviteCode: string;
@@ -46,6 +48,7 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
   setFocusReportOpen,
   pipWindow,
   pipMount,
+  pipMode,
   pipCardIds,
   closePiP,
   inviteCode,
@@ -57,19 +60,23 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
   const [floatOpen, setFloatOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [inviteTemplate, setInviteTemplate] = useState<ShareTemplatePayload | null>(null);
-  const { activeAlerts, completeAlertTodo, snoozeAlertTodo, dismissAlertTodo } = useApp();
+  const { activeAlerts, completeAlertTodo, snoozeAlertTodo, dismissAlertTodo, togglePrivacyMode } =
+    useApp();
 
-  // Global Cmd/Ctrl + K for Command Palette
+  // Global hotkeys: Cmd/Ctrl + K (Command Palette), Alt + P (Demo / Privacy Mode)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        togglePrivacyMode();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [togglePrivacyMode]);
 
   // Load shared friend template if ?invite=<code> is in URL
   useEffect(() => {
@@ -94,22 +101,25 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <TopBar
-        onOpenPalette={() => setPaletteOpen(true)}
-        onOpenTheme={() => setThemeOpen(true)}
-        onOpenSync={() => setSyncOpen(true)}
-        onOpenFloat={() => setFloatOpen(true)}
-        onOpenShare={() => setShareOpen(true)}
-      />
+    <div className="min-h-screen flex flex-col relative">
+      <AmbientParticles />
+      <div className="relative z-10 flex flex-col min-h-screen">
+        <TopBar
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenTheme={() => setThemeOpen(true)}
+          onOpenSync={() => setSyncOpen(true)}
+          onOpenFloat={() => setFloatOpen(true)}
+          onOpenShare={() => setShareOpen(true)}
+        />
 
-      <BentoGrid onOpenAddCard={() => setAddCardOpen(true)} />
+        <BentoGrid onOpenAddCard={() => setAddCardOpen(true)} />
 
-      <BottomDock
-        onOpenAddCard={() => setAddCardOpen(true)}
-        onOpenTheme={() => setThemeOpen(true)}
-        onOpenSync={() => setSyncOpen(true)}
-      />
+        <BottomDock
+          onOpenAddCard={() => setAddCardOpen(true)}
+          onOpenTheme={() => setThemeOpen(true)}
+          onOpenSync={() => setSyncOpen(true)}
+        />
+      </div>
 
       <ZenOverlay />
       <AlarmBanner
@@ -138,6 +148,7 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
       <PiPPortalHost
         pipWindow={pipWindow}
         pipMount={pipMount}
+        pipMode={pipMode}
         cardIds={pipCardIds}
         onClose={closePiP}
       />
@@ -149,10 +160,11 @@ export function App() {
   const { floatIds, inviteCode } = useMemo(() => parseUrlParams(), []);
   const [focusReportOpen, setFocusReportOpen] = useState(false);
 
-  // Document Picture-in-Picture (Always-on-Top Chrome floating window) state
+  // Document Picture-in-Picture (Always-on-Top Chrome floating window / Dynamic Island) state
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [pipMount, setPipMount] = useState<HTMLElement | null>(null);
   const [pipCardIds, setPipCardIds] = useState<string[]>([]);
+  const [pipMode, setPipMode] = useState<'cards' | 'island'>('cards');
   const pipWinRef = useRef<Window | null>(null);
 
   const closePiP = useCallback(() => {
@@ -169,7 +181,6 @@ export function App() {
     if (!cardIds.length) return;
 
     if (!supportsDocumentPiP() || !window.documentPictureInPicture) {
-      // Graceful fallback to chromeless Mini Popup Window on browsers without Document PiP
       const base = window.location.href.split('?')[0].split('#')[0];
       const url = `${base}?float=${encodeURIComponent(cardIds.join(','))}`;
       window.open(url, `nhp-float-${cardIds.join('-')}`, 'popup=yes,width=430,height=560,resizable=yes');
@@ -177,9 +188,10 @@ export function App() {
     }
 
     try {
-      // Reuse open PiP window if already open
       if (pipWinRef.current && !pipWinRef.current.closed) {
+        setPipMode('cards');
         setPipCardIds(cardIds);
+        pipWinRef.current.document.title = 'newHomePage · 置顶悬浮窗';
         pipWinRef.current.focus();
         return;
       }
@@ -205,6 +217,7 @@ export function App() {
       });
 
       pipWinRef.current = win;
+      setPipMode('cards');
       setPipWindow(win);
       setPipMount(mount);
       setPipCardIds(cardIds);
@@ -215,12 +228,70 @@ export function App() {
     }
   }, []);
 
+  const requestIslandPiP = useCallback(async () => {
+    const openFallback = () => {
+      const base = window.location.href.split('?')[0].split('#')[0];
+      const url = `${base}?float=island`;
+      const left = Math.max(40, Math.round((window.screen.availWidth - 468) / 2));
+      window.open(url, 'nhp-dynamic-island', `popup=yes,width=468,height=140,left=${left},top=16,resizable=yes`);
+    };
+
+    if (!supportsDocumentPiP() || !window.documentPictureInPicture) {
+      openFallback();
+      return;
+    }
+
+    try {
+      if (pipWinRef.current && !pipWinRef.current.closed) {
+        setPipMode('island');
+        pipWinRef.current.document.title = 'newHomePage · 灵动岛';
+        try {
+          pipWinRef.current.resizeTo(468, 96);
+        } catch {
+          // ignore
+        }
+        pipWinRef.current.focus();
+        return;
+      }
+
+      const win = await window.documentPictureInPicture.requestWindow({
+        width: 468,
+        height: 96,
+      });
+
+      win.document.title = 'newHomePage · 灵动岛';
+      syncStylesToWindow(win);
+      win.document.body.style.backgroundColor = '#0c0d11';
+      win.document.body.style.backgroundImage = 'none';
+
+      const mount = win.document.createElement('div');
+      mount.id = 'nhp-pip-root';
+      win.document.body.appendChild(mount);
+
+      win.addEventListener('pagehide', () => {
+        pipWinRef.current = null;
+        setPipWindow(null);
+        setPipMount(null);
+        setPipCardIds([]);
+      });
+
+      pipWinRef.current = win;
+      setPipMode('island');
+      setPipWindow(win);
+      setPipMount(mount);
+    } catch {
+      openFallback();
+    }
+  }, []);
+
   return (
     <AppProvider
       onOpenFocusReport={() => setFocusReportOpen(true)}
       onRequestPiP={requestPiP}
+      onRequestIslandPiP={requestIslandPiP}
       onClosePiP={closePiP}
       pipCardIds={pipCardIds}
+      pipMode={pipMode}
     >
       {floatIds.length > 0 ? (
         <>
@@ -229,6 +300,7 @@ export function App() {
           <PiPPortalHost
             pipWindow={pipWindow}
             pipMount={pipMount}
+            pipMode={pipMode}
             cardIds={pipCardIds}
             onClose={closePiP}
           />
@@ -239,6 +311,7 @@ export function App() {
           setFocusReportOpen={setFocusReportOpen}
           pipWindow={pipWindow}
           pipMount={pipMount}
+          pipMode={pipMode}
           pipCardIds={pipCardIds}
           closePiP={closePiP}
           inviteCode={inviteCode}

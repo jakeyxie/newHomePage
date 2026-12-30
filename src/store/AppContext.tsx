@@ -7,11 +7,13 @@ import { DEFAULT_CLOUD_ORIGIN } from '../services/shareService';
 import {
   loadAIConfig,
   loadAuthSession,
+  loadPrivacyMode,
   loadStateAsync,
   loadStateSync,
   loadSyncConfig,
   saveAIConfig,
   saveAuthSession,
+  savePrivacyMode,
   saveStateLocal,
   saveSyncConfig,
 } from '../services/storage';
@@ -57,6 +59,10 @@ interface AppContextValue {
   aiConfig: AIConfig;
   zenMode: boolean;
   setZenMode: (val: boolean) => void;
+  privacyMode: boolean;
+  setPrivacyMode: (val: boolean) => void;
+  togglePrivacyMode: () => void;
+  quickAddWater: (ml: number) => void;
   audioPlaying: boolean;
   toggleAudio: () => void;
   pomodoro: PomodoroState;
@@ -68,11 +74,14 @@ interface AppContextValue {
   clearFocusLog: () => void;
   applySharedTemplate: (template: ShareTemplatePayload, authOrToken?: AuthSession | string) => Promise<void>;
 
-  // Focus Report & Floating Widget UI callbacks
+  // Focus Report & Floating Widget / Dynamic Island UI callbacks
   openFocusReport: () => void;
   floatCardsInPiP: (cardIds: string[]) => Promise<void>;
+  floatIslandInPiP: () => Promise<void>;
   openMiniFloatWindow: (cardIds: string[]) => void;
+  openMiniIslandWindow: () => void;
   pipCardIds: string[];
+  pipMode: 'cards' | 'island';
   closePiP: () => void;
 
   // State updaters (all trigger Local-First save + debounced cloud push)
@@ -167,6 +176,8 @@ function normalizeState(raw: PersistedAppState | null): PersistedAppState {
         dailyMl: raw.data?.hydration?.dailyMl || def.data.hydration.dailyMl,
         logs: raw.data?.hydration?.logs || def.data.hydration.logs,
       },
+      aiQuotas: Array.isArray(raw.data?.aiQuotas) ? raw.data.aiQuotas : def.data.aiQuotas,
+      snippets: Array.isArray(raw.data?.snippets) ? raw.data.snippets : def.data.snippets,
     },
     boards: raw.boards,
     activeBoardId: raw.boards.some((b) => b.id === raw.activeBoardId)
@@ -188,14 +199,18 @@ export const AppProvider: React.FC<{
   children: React.ReactNode;
   onOpenFocusReport?: () => void;
   onRequestPiP?: (cardIds: string[]) => Promise<void>;
+  onRequestIslandPiP?: () => Promise<void>;
   onClosePiP?: () => void;
   pipCardIds?: string[];
+  pipMode?: 'cards' | 'island';
 }> = ({
   children,
   onOpenFocusReport,
   onRequestPiP,
+  onRequestIslandPiP,
   onClosePiP,
   pipCardIds = [],
+  pipMode = 'cards',
 }) => {
   const [state, setState] = useState<PersistedAppState>(() => normalizeState(loadStateSync()));
   const [authSession, setAuthSessionState] = useState<AuthSession | null>(() => loadAuthSession());
@@ -207,6 +222,7 @@ export const AppProvider: React.FC<{
     lastSyncedAt: null,
   });
   const [zenMode, setZenMode] = useState(false);
+  const [privacyMode, setPrivacyModeState] = useState<boolean>(() => loadPrivacyMode());
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const todayIso = useMemo(() => formatDateISO(new Date(nowTick)), [nowTick]);
@@ -836,6 +852,69 @@ export const AppProvider: React.FC<{
     }));
   }, [mutateState]);
 
+  const setPrivacyMode = useCallback((val: boolean) => {
+    setPrivacyModeState(val);
+    savePrivacyMode(val);
+  }, []);
+
+  const togglePrivacyMode = useCallback(() => {
+    setPrivacyModeState((prev) => {
+      const next = !prev;
+      savePrivacyMode(next);
+      return next;
+    });
+  }, []);
+
+  const quickAddWater = useCallback(
+    (ml: number) => {
+      const amount = Math.max(50, Math.min(2000, Math.round(ml)));
+      const now = new Date();
+      const day = formatDateISO(now);
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      mutateState((s) => {
+        const curMl = s.data.hydration.dailyMl[day] || 0;
+        const curLogs = s.data.hydration.logs[day] || [];
+        return {
+          ...s,
+          data: {
+            ...s.data,
+            hydration: {
+              dailyMl: { ...s.data.hydration.dailyMl, [day]: curMl + amount },
+              logs: {
+                ...s.data.hydration.logs,
+                [day]: [{ id: `hw-${Date.now()}`, ml: amount, time: `${hh}:${mm}` }, ...curLogs].slice(0, 40),
+              },
+            },
+          },
+        };
+      });
+    },
+    [mutateState]
+  );
+
+  const openMiniIslandWindow = useCallback(() => {
+    const base = window.location.href.split('?')[0].split('#')[0];
+    const url = `${base}?float=island`;
+    const width = 460;
+    const height = 148;
+    const left = Math.max(40, Math.round((window.screen.availWidth - width) / 2));
+    const top = 16;
+    window.open(
+      url,
+      'nhp-dynamic-island',
+      `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=no`
+    );
+  }, []);
+
+  const floatIslandInPiP = useCallback(async () => {
+    if (onRequestIslandPiP) {
+      await onRequestIslandPiP();
+    } else {
+      openMiniIslandWindow();
+    }
+  }, [onRequestIslandPiP, openMiniIslandWindow]);
+
   const openMiniFloatWindow = useCallback((cardIds: string[]) => {
     if (!cardIds.length) return;
     const base = window.location.href.split('?')[0].split('#')[0];
@@ -1201,6 +1280,10 @@ export const AppProvider: React.FC<{
     aiConfig,
     zenMode,
     setZenMode,
+    privacyMode,
+    setPrivacyMode,
+    togglePrivacyMode,
+    quickAddWater,
     audioPlaying,
     toggleAudio,
     pomodoro,
@@ -1213,8 +1296,11 @@ export const AppProvider: React.FC<{
     applySharedTemplate,
     openFocusReport: () => onOpenFocusReport?.(),
     floatCardsInPiP,
+    floatIslandInPiP,
     openMiniFloatWindow,
+    openMiniIslandWindow,
     pipCardIds,
+    pipMode,
     closePiP: () => onClosePiP?.(),
     setActiveBoardId,
     setSearchEngineId,

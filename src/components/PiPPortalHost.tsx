@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pin, X } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { renderCardContent } from './cards/CardRegistry';
+import { FloatingIslandContent } from './FloatingIslandContent';
 import { Logo } from './Logo';
 
 declare global {
@@ -67,6 +68,7 @@ export function syncStylesToWindow(targetWin: Window) {
 interface PiPPortalHostProps {
   pipWindow: Window | null;
   pipMount: HTMLElement | null;
+  pipMode: 'cards' | 'island';
   cardIds: string[];
   onClose: () => void;
 }
@@ -74,18 +76,51 @@ interface PiPPortalHostProps {
 export const PiPPortalHost: React.FC<PiPPortalHostProps> = ({
   pipWindow,
   pipMount,
+  pipMode,
   cardIds,
   onClose,
 }) => {
   const { state } = useApp();
+  const [islandExpanded, setIslandExpanded] = useState(false);
 
   // Keep PiP window theme tokens & background in live sync with main window!
   useEffect(() => {
     if (!pipWindow || pipWindow.closed) return;
     syncStylesToWindow(pipWindow);
-  }, [pipWindow, state.theme]);
+    if (pipMode === 'island') {
+      pipWindow.document.body.style.backgroundColor = '#0c0d11';
+      pipWindow.document.body.style.backgroundImage = 'none';
+    }
+  }, [pipWindow, pipMode, state.theme]);
 
-  if (!pipWindow || !pipMount || cardIds.length === 0) return null;
+  useEffect(() => {
+    if (pipMode !== 'island') setIslandExpanded(false);
+  }, [pipMode, pipWindow]);
+
+  if (!pipWindow || !pipMount) return null;
+
+  if (pipMode === 'island') {
+    const handleToggleExpand = () => {
+      const next = !islandExpanded;
+      setIslandExpanded(next);
+      try {
+        pipWindow.resizeTo(468, next ? 430 : 96);
+      } catch {
+        // OS or browser may ignore programmatic resize; content remains fully usable
+      }
+    };
+
+    return createPortal(
+      <FloatingIslandContent
+        expanded={islandExpanded}
+        onToggleExpand={handleToggleExpand}
+        onClose={onClose}
+      />,
+      pipMount
+    );
+  }
+
+  if (cardIds.length === 0) return null;
 
   const allCards = state.boards.flatMap((b) => b.cards);
   const selected = cardIds

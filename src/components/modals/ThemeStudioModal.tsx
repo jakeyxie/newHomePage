@@ -1,8 +1,8 @@
 import React from 'react';
-import { Check, Moon, Sparkles, Sun, X } from 'lucide-react';
+import { Check, CloudRain, CloudSnow, CloudSun, Moon, Sparkles, Sun, X } from 'lucide-react';
 import { ACCENT_SWATCHES, WALLPAPER_PRESETS } from '../../data/themes';
 import { useApp } from '../../store/AppContext';
-import type { ThemeMode } from '../../types';
+import type { AmbientEffect, ThemeMode } from '../../types';
 
 interface ThemeStudioModalProps {
   open: boolean;
@@ -189,6 +189,48 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({ open, onClos
                     }}
                   >
                     {active && <Check className="w-4 h-4 text-white stroke-[3]" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4.5 Ambient Weather Particles */}
+          <div>
+            <div className="text-xs font-semibold text-[var(--nhp-text)] mb-2">
+              动态天气粒子皮肤（超轻量 Canvas 动效，切后台自动休眠）
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(
+                [
+                  { id: 'none', label: '关闭', desc: '纯净静态', icon: <Sun className="w-3.5 h-3.5" /> },
+                  { id: 'rain', label: '细雨氛围', desc: '轻柔斜落雨丝', icon: <CloudRain className="w-3.5 h-3.5" /> },
+                  { id: 'snow', label: '落雪氛围', desc: '微光飘落雪花', icon: <CloudSnow className="w-3.5 h-3.5" /> },
+                  { id: 'auto', label: '跟随实时天气', desc: '有雨下细雨/下雪飘雪', icon: <CloudSun className="w-3.5 h-3.5" /> },
+                ] as Array<{ id: AmbientEffect; label: string; desc: string; icon: React.ReactNode }>
+              ).map((eff) => {
+                const active = (theme.ambientEffect || 'none') === eff.id;
+                return (
+                  <button
+                    key={eff.id}
+                    type="button"
+                    onClick={() => updateTheme({ ambientEffect: eff.id })}
+                    className="nhp-tile rounded-xl p-2.5 text-left cursor-pointer transition-all"
+                    style={
+                      active
+                        ? { boxShadow: 'inset 0 0 0 2px var(--nhp-accent)' }
+                        : undefined
+                    }
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--nhp-text)]">
+                      <span style={{ color: active ? 'var(--nhp-accent)' : 'var(--nhp-muted)' }}>
+                        {eff.icon}
+                      </span>
+                      {eff.label}
+                    </div>
+                    <div className="text-[10px] text-[var(--nhp-muted)] mt-0.5 leading-snug">
+                      {eff.desc}
+                    </div>
                   </button>
                 );
               })}
