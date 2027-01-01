@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BookMarked,
+  ChevronLeft,
+  ChevronRight,
   Dices,
+  Download,
   Loader2,
   Pencil,
   Plus,
@@ -26,25 +30,27 @@ import {
 } from '../../services/nutritionService';
 import { useApp } from '../../store/AppContext';
 import type { DayMeals, FoodCategory, FoodEntry, FoodLibraryItem, MealSlot } from '../../types';
+import { AIExportAnalysisModal } from '../modals/AIExportAnalysisModal';
 import { BodyProfileModal } from '../modals/BodyProfileModal';
+import { MealMemoryModal } from '../modals/MealMemoryModal';
 
 const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 const FILTER_TABS = ['收藏', '全部', '高蛋白', '中式正餐', '主食', '蔬果轻食', '饮品加餐', '自定义'] as const;
 const EDIT_CATEGORIES: FoodCategory[] = ['自定义', '高蛋白', '中式正餐', '主食', '蔬果轻食', '饮品加餐'];
 
-function getWeekDates(todayIso: string) {
+function getWeekDates(todayIso: string, weekOffset = 0) {
   const [y, m, d] = todayIso.split('-').map(Number);
   const now = new Date(y || 2026, (m || 1) - 1, d || 1);
   const dow = (now.getDay() + 6) % 7;
   const monday = new Date(now);
-  monday.setDate(now.getDate() - dow);
+  monday.setDate(now.getDate() - dow + weekOffset * 7);
 
   return WEEK_LABELS.map((label, idx) => {
     const dt = new Date(monday);
     dt.setDate(monday.getDate() + idx);
     const iso = formatDateISO(dt);
-    return { iso, dayNum: dt.getDate(), label, isToday: iso === todayIso };
+    return { iso, dayNum: dt.getDate(), monthNum: dt.getMonth() + 1, label, isToday: iso === todayIso };
   });
 }
 
@@ -58,9 +64,34 @@ export const MealPlannerCard: React.FC = () => {
     [mealsData.foodLibrary]
   );
 
-  const week = useMemo(() => getWeekDates(todayIso), [todayIso]);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const week = useMemo(() => getWeekDates(todayIso, weekOffset), [todayIso, weekOffset]);
   const [selectedIso, setSelectedIso] = useState(todayIso);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [aiExportOpen, setAiExportOpen] = useState(false);
+
+  const totalLoggedDays = useMemo(
+    () =>
+      Object.values(mealsData.dailyLogs || {}).filter((d) => sumDayNutrition(d).count > 0).length,
+    [mealsData.dailyLogs]
+  );
+
+  const jumpToDate = (iso: string) => {
+    setSelectedIso(iso);
+    const [ty, tm, td] = todayIso.split('-').map(Number);
+    const [sy, sm, sd] = iso.split('-').map(Number);
+    const todayDate = new Date(ty, (tm || 1) - 1, td || 1);
+    const targetDate = new Date(sy, (sm || 1) - 1, sd || 1);
+    const tDow = (todayDate.getDay() + 6) % 7;
+    const sDow = (targetDate.getDay() + 6) % 7;
+    const tMon = new Date(todayDate);
+    tMon.setDate(todayDate.getDate() - tDow);
+    const sMon = new Date(targetDate);
+    sMon.setDate(targetDate.getDate() - sDow);
+    const diffWeeks = Math.round((sMon.getTime() - tMon.getTime()) / (7 * 24 * 60 * 60 * 1000));
+    setWeekOffset(diffWeeks);
+  };
 
   // Food Picker & Personal Library Manager Modal State
   const [pickerSlot, setPickerSlot] = useState<MealSlot | null>(null);
@@ -319,7 +350,25 @@ export const MealPlannerCard: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMemoryOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--nhp-card)] text-[11px] font-semibold text-[var(--nhp-text)] hover:text-[var(--nhp-accent)] cursor-pointer"
+              title="查看长期饮食记忆、蛋白趋势、高频食物排行与体重记录"
+            >
+              <BookMarked className="w-3 h-3 text-[var(--nhp-accent)]" />
+              长期记忆{totalLoggedDays > 0 ? `(${totalLoggedDays}天)` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiExportOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--nhp-card)] text-[11px] font-semibold text-[var(--nhp-text)] hover:text-[var(--nhp-accent)] cursor-pointer"
+              title="一键导出总体数据给 AI 深度分析"
+            >
+              <Download className="w-3 h-3 text-[var(--nhp-accent)]" />
+              AI分析包
+            </button>
             <button
               type="button"
               onClick={() => void handleAdvice()}
@@ -381,34 +430,77 @@ export const MealPlannerCard: React.FC = () => {
         )}
       </div>
 
-      {/* Week Day Strip (Mon - Sun) */}
-      <div className="grid grid-cols-7 gap-1">
-        {week.map((w) => {
-          const active = w.iso === selectedIso;
-          const dayInfo = sumDayNutrition(mealsData.dailyLogs?.[w.iso]);
-          return (
-            <button
-              key={w.iso}
-              type="button"
-              onClick={() => setSelectedIso(w.iso)}
-              className="py-1 rounded-xl text-center cursor-pointer transition-colors relative"
-              style={
-                active
-                  ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
-                  : { background: 'var(--nhp-tile)', color: 'var(--nhp-text)' }
-              }
-            >
-              <div className="text-[10px] opacity-80">周{w.label}</div>
-              <div className="text-[11px] font-bold tabular-nums">{w.isToday ? '今' : w.dayNum}</div>
-              {dayInfo.count > 0 && !active && (
-                <span
-                  className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
-                  style={{ background: 'var(--nhp-accent)' }}
-                />
-              )}
-            </button>
-          );
-        })}
+      {/* Week Day Strip with Historical Week Navigation */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-[10px] text-[var(--nhp-muted)] px-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              const nextOff = weekOffset - 1;
+              setWeekOffset(nextOff);
+              setSelectedIso(getWeekDates(todayIso, nextOff)[0].iso);
+            }}
+            className="inline-flex items-center gap-0.5 hover:text-[var(--nhp-accent)] cursor-pointer"
+          >
+            <ChevronLeft className="w-3 h-3" /> 上周
+          </button>
+          <span className="tabular-nums font-medium">
+            {week[0].iso.slice(5)} ~ {week[6].iso.slice(5)}
+            {weekOffset !== 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWeekOffset(0);
+                  setSelectedIso(todayIso);
+                }}
+                className="ml-1.5 underline text-[var(--nhp-accent)] cursor-pointer"
+              >
+                回今天
+              </button>
+            )}
+          </span>
+          <button
+            type="button"
+            disabled={weekOffset >= 1}
+            onClick={() => {
+              const nextOff = weekOffset + 1;
+              setWeekOffset(nextOff);
+              setSelectedIso(getWeekDates(todayIso, nextOff)[0].iso);
+            }}
+            className="inline-flex items-center gap-0.5 hover:text-[var(--nhp-accent)] cursor-pointer disabled:opacity-35"
+          >
+            下周 <ChevronRight className="w-3 h-3" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {week.map((w) => {
+            const active = w.iso === selectedIso;
+            const dayInfo = sumDayNutrition(mealsData.dailyLogs?.[w.iso]);
+            return (
+              <button
+                key={w.iso}
+                type="button"
+                onClick={() => setSelectedIso(w.iso)}
+                className="py-1 rounded-xl text-center cursor-pointer transition-colors relative"
+                style={
+                  active
+                    ? { background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }
+                    : { background: 'var(--nhp-tile)', color: 'var(--nhp-text)' }
+                }
+              >
+                <div className="text-[10px] opacity-80">周{w.label}</div>
+                <div className="text-[11px] font-bold tabular-nums">{w.isToday ? '今' : w.dayNum}</div>
+                {dayInfo.count > 0 && !active && (
+                  <span
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
+                    style={{ background: 'var(--nhp-accent)' }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 4 Multi-Meal Slots (早餐 / 午餐 / 晚餐 / 加餐) */}
@@ -498,8 +590,15 @@ export const MealPlannerCard: React.FC = () => {
         })}
       </div>
 
-      {/* Shared Body Profile Modal */}
+      {/* Shared Body Profile, Long-Term Diet Memory & AI Analysis Export Modals */}
       <BodyProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <MealMemoryModal
+        open={memoryOpen}
+        onClose={() => setMemoryOpen(false)}
+        onOpenAIExport={() => setAiExportOpen(true)}
+        onJumpToDate={jumpToDate}
+      />
+      <AIExportAnalysisModal open={aiExportOpen} onClose={() => setAiExportOpen(false)} />
 
       {/* Personal Editable Food Library + Custom/AI Modal */}
       {pickerSlot &&

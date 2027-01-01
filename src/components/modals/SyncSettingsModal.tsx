@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   HardDrive,
+  History,
   KeyRound,
   Loader2,
   LogOut,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   Shield,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   UserCheck,
@@ -22,11 +24,14 @@ import {
 import {
   changeAccountPassword,
   fetchAuthConfig,
+  fetchCloudBackups,
   fetchCurrentUser,
   importLegacySyncData,
   loginAccount,
   registerAccount,
   resetAccountPassword,
+  restoreCloudBackup,
+  type CloudBackupItem,
 } from '../../services/authService';
 import { DEFAULT_CLOUD_ORIGIN } from '../../services/shareService';
 import { isExtensionRuntime } from '../../services/storage';
@@ -38,6 +43,7 @@ interface SyncSettingsModalProps {
   open: boolean;
   onClose: () => void;
   onOpenAdmin?: () => void;
+  onOpenAIExport?: () => void;
 }
 
 type ModalSection = 'account' | 'advanced';
@@ -47,6 +53,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   open,
   onClose,
   onOpenAdmin,
+  onOpenAIExport,
 }) => {
   const {
     state,
@@ -102,6 +109,9 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   const [newPwd, setNewPwd] = useState('');
   const [showLegacyImport, setShowLegacyImport] = useState(false);
   const [legacyToken, setLegacyToken] = useState(syncConfig.token || '');
+  const [showBackups, setShowBackups] = useState(false);
+  const [backups, setBackups] = useState<CloudBackupItem[]>([]);
+  const [loadingBackups, setLoadingBackups] = useState(false);
 
   // Advanced pluggable sync draft
   const [draft, setDraft] = useState<SyncConfig>(syncConfig);
@@ -201,6 +211,42 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       setAuthSuccess('密码已修改，旧设备令牌已自动失效，所有云端数据完好保留！');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : '修改密码失败');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLoadBackups = async () => {
+    if (!authSession) return;
+    const nextOpen = !showBackups;
+    setShowBackups(nextOpen);
+    setShowChangePwd(false);
+    setShowLegacyImport(false);
+    if (!nextOpen) return;
+    setLoadingBackups(true);
+    setAuthError('');
+    try {
+      const list = await fetchCloudBackups(authSession);
+      setBackups(list);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : '加载云端快照失败');
+    } finally {
+      setLoadingBackups(false);
+    }
+  };
+
+  const handleRestoreSnapshot = async (b: CloudBackupItem) => {
+    if (!authSession) return;
+    if (!window.confirm(`确定恢复云端快照「${b.label}」吗？恢复后会同步覆盖各端当前状态。`)) return;
+    setAuthBusy(true);
+    setAuthError('');
+    setAuthSuccess('');
+    try {
+      const res = await restoreCloudBackup(authSession, b.key);
+      replaceStateFromRemote(res.state);
+      setAuthSuccess(`已恢复云端快照（含 ${b.cardCount} 张卡片、${b.mealDays} 天饮食记录、${b.todoCount} 条待办）！`);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : '恢复快照失败');
     } finally {
       setAuthBusy(false);
     }
@@ -471,11 +517,41 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
 
                   {/* Quick Account Actions */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {onOpenAIExport && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenAIExport();
+                        }}
+                        className="nhp-tile rounded-2xl p-3 text-left flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4 text-[var(--nhp-accent)] shrink-0" />
+                        <div>
+                          <div className="font-semibold text-[var(--nhp-text)]">导出总体数据给 AI 分析</div>
+                          <div className="text-[11px] text-[var(--nhp-muted)]">汇总长期饮食/饮水/专注/习惯一键发 AI</div>
+                        </div>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadBackups()}
+                      className="nhp-tile rounded-2xl p-3 text-left flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <History className="w-4 h-4 text-[var(--nhp-accent)] shrink-0" />
+                      <div>
+                        <div className="font-semibold text-[var(--nhp-text)]">云端历史快照（时光机）</div>
+                        <div className="text-[11px] text-[var(--nhp-muted)]">防误删自动留存快照，随时一键回滚恢复</div>
+                      </div>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {
                         setShowChangePwd((v) => !v);
                         setShowLegacyImport(false);
+                        setShowBackups(false);
                       }}
                       className="nhp-tile rounded-2xl p-3 text-left flex items-center gap-2.5 cursor-pointer"
                     >
@@ -491,6 +567,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                       onClick={() => {
                         setShowLegacyImport((v) => !v);
                         setShowChangePwd(false);
+                        setShowBackups(false);
                       }}
                       className="nhp-tile rounded-2xl p-3 text-left flex items-center gap-2.5 cursor-pointer"
                     >
@@ -501,6 +578,50 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                       </div>
                     </button>
                   </div>
+
+                  {showBackups && (
+                    <div className="nhp-tile rounded-2xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[var(--nhp-text)]">
+                          云端自动保护快照（保留 45 天）
+                        </span>
+                        {loadingBackups && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--nhp-accent)]" />}
+                      </div>
+                      {backups.length === 0 && !loadingBackups ? (
+                        <div className="text-[11px] text-[var(--nhp-muted)]">
+                          暂无历史快照（后续每日同步时系统会自动为你留档）
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto nhp-scroll">
+                          {backups.map((b) => (
+                            <div
+                              key={b.key}
+                              className="bg-[var(--nhp-card)] rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[var(--nhp-text)] truncate">
+                                  {b.label} · {b.updatedAt ? new Date(b.updatedAt).toLocaleString('zh-CN') : ''}
+                                </div>
+                                <div className="text-[10px] text-[var(--nhp-muted)] tabular-nums">
+                                  {b.cardCount} 张卡片 · {b.todoCount} 待办 · {b.mealDays} 天饮食 · 专注 {b.focusMinutesTotal}m ·{' '}
+                                  {(b.bytes / 1024).toFixed(1)} KB
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={authBusy}
+                                onClick={() => void handleRestoreSnapshot(b)}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer shrink-0"
+                                style={{ background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }}
+                              >
+                                一键恢复
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {showChangePwd && (
                     <form onSubmit={handleChangePassword} className="nhp-tile rounded-2xl p-3.5 space-y-2.5">

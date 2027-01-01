@@ -109,7 +109,7 @@ interface AppContextValue {
   // Sync & Backup
   updateSyncConfig: (next: SyncConfig) => void;
   updateAIConfig: (next: AIConfig) => void;
-  syncNow: (preferLocal?: boolean) => Promise<void>;
+  syncNow: (preferLocal?: boolean, forcePull?: boolean) => Promise<void>;
   exportBackupJson: () => string;
   importBackupJson: (raw: string) => { ok: boolean; message: string };
   resetAllToDefaults: () => void;
@@ -371,7 +371,7 @@ export const AppProvider: React.FC<{
   }, [state.data.sound.rain, state.data.sound.wind, state.data.sound.fire, state.data.sound.noise]);
 
   // Core sync executor
-  const syncNow = useCallback(async (preferLocal = false) => {
+  const syncNow = useCallback(async (preferLocal = false, forcePull = false) => {
     const cfg = syncConfigRef.current;
     const session = authSessionRef.current;
     const provider = createSyncProvider(cfg, session);
@@ -386,11 +386,12 @@ export const AppProvider: React.FC<{
 
     setSyncStatus((prev) => ({ ...prev, state: 'syncing', message: '正在同步…' }));
     try {
-      const result = await runSyncCycle(provider, stateRef.current, preferLocal);
-      if (result.action === 'pulled') {
+      const result = await runSyncCycle(provider, stateRef.current, preferLocal, forcePull);
+      if (result.action === 'pulled' || result.action === 'pushed') {
         const normalized = normalizeState(result.state);
         saveStateLocal(normalized);
         setState(normalized);
+        stateRef.current = normalized;
       }
       setSyncStatus({
         state: 'synced',
@@ -612,7 +613,8 @@ export const AppProvider: React.FC<{
         saveSyncConfig(nextCfg);
 
         if (syncDirection !== 'none') {
-          await syncNow(syncDirection === 'push');
+          // On existing-account login ('pull'), ALWAYS force-pull cloud state so a fresh browser NEVER wipes cloud data!
+          await syncNow(syncDirection === 'push', syncDirection === 'pull');
         }
       } else {
         if (syncConfigRef.current.provider === 'account') {

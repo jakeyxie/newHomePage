@@ -18,8 +18,9 @@ export function createDefaultState(): PersistedAppState {
   const today = formatDateISO();
 
   return {
-    version: 2,
-    updatedAt: Date.now(),
+    version: 3,
+    // Always 0 for unedited default state so a brand-new device NEVER overwrites real cloud data on login!
+    updatedAt: 0,
     activeBoardId: 'board-work',
     searchEngineId: 'google',
     theme: {

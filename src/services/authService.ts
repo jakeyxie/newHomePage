@@ -291,3 +291,50 @@ export async function updateAdminUserStatus(
   if (!res.ok) throw new Error(json.error || `操作失败 (${res.status})`);
   return { ok: true };
 }
+
+export interface CloudBackupItem {
+  key: string;
+  label: string;
+  updatedAt: number;
+  bytes: number;
+  boardCount: number;
+  cardCount: number;
+  todoCount: number;
+  focusMinutesTotal: number;
+  mealDays: number;
+}
+
+export async function fetchCloudBackups(session: AuthSession): Promise<CloudBackupItem[]> {
+  const origin = resolveAuthOrigin(session.endpoint);
+  const res = await fetch(`${origin}/api/sync?backups=1`, {
+    headers: { Authorization: `Bearer ${session.token}` },
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    backups?: CloudBackupItem[];
+    error?: string;
+  };
+  if (!res.ok) throw new Error(json.error || `获取云端快照失败 (${res.status})`);
+  return json.backups || [];
+}
+
+export async function restoreCloudBackup(
+  session: AuthSession,
+  key: string
+): Promise<{ state: PersistedAppState; updatedAt: number }> {
+  const origin = resolveAuthOrigin(session.endpoint);
+  const res = await fetch(`${origin}/api/sync`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify({ action: 'restore-backup', key }),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    state?: PersistedAppState;
+    updatedAt?: number;
+    error?: string;
+  };
+  if (!res.ok || !json.state) throw new Error(json.error || `恢复快照失败 (${res.status})`);
+  return { state: json.state, updatedAt: json.updatedAt || Date.now() };
+}

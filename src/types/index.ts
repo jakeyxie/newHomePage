@@ -176,12 +176,27 @@ export interface BodyProfile {
   customWaterMl?: number;
 }
 
+export interface WeightLogEntry {
+  date: string; // YYYY-MM-DD
+  weightKg: number;
+}
+
+export interface SavedAIReport {
+  id: string;
+  createdAt: number;
+  rangeLabel: string;
+  content: string;
+}
+
 export interface MealPlanData {
   todayPick: string;
   weekMeals: Record<string, string>; // legacy compatibility
   pool: string[];
   dailyLogs: Record<string, DayMeals>; // key: YYYY-MM-DD
   foodLibrary?: FoodLibraryItem[]; // user-editable, favoritable, deletable personal food library
+  dietMemoryNote?: string; // long-term preferences, allergies, training goals for AI context
+  weightLog?: WeightLogEntry[]; // long-term body weight tracking
+  aiReports?: SavedAIReport[]; // saved AI holistic analysis reports
   aiAdvice?: string;
   aiAdviceDate?: string;
 }

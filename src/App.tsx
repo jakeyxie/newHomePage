@@ -7,6 +7,7 @@ import { BottomDock } from './components/BottomDock';
 import { CommandPalette } from './components/CommandPalette';
 import { FloatWindowView } from './components/FloatWindowView';
 import { AddCardModal } from './components/modals/AddCardModal';
+import { AIExportAnalysisModal } from './components/modals/AIExportAnalysisModal';
 import { FloatLauncherModal } from './components/modals/FloatLauncherModal';
 import { FocusReportModal } from './components/modals/FocusReportModal';
 import { InviteWelcomeModal } from './components/modals/InviteWelcomeModal';
@@ -64,6 +65,7 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
   const [floatOpen, setFloatOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [aiExportOpen, setAiExportOpen] = useState(false);
   const [inviteTemplate, setInviteTemplate] = useState<ShareTemplatePayload | null>(null);
   const { activeAlerts, completeAlertTodo, snoozeAlertTodo, dismissAlertTodo, togglePrivacyMode } =
     useApp();
@@ -148,7 +150,9 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
         open={syncOpen}
         onClose={() => setSyncOpen(false)}
         onOpenAdmin={() => setAdminOpen(true)}
+        onOpenAIExport={() => setAiExportOpen(true)}
       />
+      <AIExportAnalysisModal open={aiExportOpen} onClose={() => setAiExportOpen(false)} />
       <FocusReportModal open={focusReportOpen} onClose={() => setFocusReportOpen(false)} />
       <FloatLauncherModal open={floatOpen} onClose={() => setFloatOpen(false)} />
       <ShareFriendModal open={shareOpen} onClose={() => setShareOpen(false)} />
