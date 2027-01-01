@@ -61,20 +61,24 @@ export function resolveShareOrigin(configuredEndpoint?: string): string {
 
 export async function publishShareTemplate(
   template: ShareTemplatePayload,
-  origin: string
+  origin: string,
+  authToken?: string
 ): Promise<{ code: string; inviteUrl: string }> {
   if (!origin) {
     throw new Error('请先在云同步设置中配置你的 Cloudflare Pages 域名（或在本地 .env.local 设置 VITE_CLOUD_ORIGIN）');
   }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
   const res = await fetch(`${origin}/api/share`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ template }),
   });
 
   if (!res.ok) {
-    const err = await res.text().catch(() => '');
-    throw new Error(`创建分享链接失败 (${res.status})${err ? `: ${err}` : ''}`);
+    const json = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(json?.error || `创建分享链接失败 (${res.status})`);
   }
   const json = (await res.json()) as { code: string };
   return {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   LogOut,
   RefreshCw,
   RotateCcw,
+  Shield,
   ShieldCheck,
   Trash2,
   Upload,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 import {
   changeAccountPassword,
+  fetchAuthConfig,
+  fetchCurrentUser,
   importLegacySyncData,
   loginAccount,
   registerAccount,
@@ -34,12 +37,17 @@ import type { SyncConfig, SyncProviderType } from '../../types';
 interface SyncSettingsModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenAdmin?: () => void;
 }
 
 type ModalSection = 'account' | 'advanced';
 type AuthSubTab = 'login' | 'register' | 'reset';
 
-export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({ open, onClose }) => {
+export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
+  open,
+  onClose,
+  onOpenAdmin,
+}) => {
   const {
     state,
     authSession,
@@ -63,12 +71,30 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({ open, onCl
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [registerCode, setRegisterCode] = useState('');
+  const [requireRegisterCode, setRequireRegisterCode] = useState(true);
   const [recoveryInput, setRecoveryInput] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
   const [freshRecoveryCode, setFreshRecoveryCode] = useState('');
   const [copiedRec, setCopiedRec] = useState(false);
+
+  const isExt = isExtensionRuntime();
+  const cloudEndpoint = isExt ? DEFAULT_CLOUD_ORIGIN : '';
+
+  // Refresh invite-gate status and admin role when opening modal
+  useEffect(() => {
+    if (!open) return;
+    fetchAuthConfig(cloudEndpoint).then((cfg) => setRequireRegisterCode(cfg.requireRegisterCode));
+    if (authSession && authSession.user.isAdmin === undefined) {
+      fetchCurrentUser(authSession).then((u) => {
+        if (u && typeof u.isAdmin === 'boolean') {
+          void setAuthSession({ ...authSession, user: u }, 'none');
+        }
+      });
+    }
+  }, [open, cloudEndpoint, authSession, setAuthSession]);
 
   // Change password & Legacy migration inside logged-in view
   const [showChangePwd, setShowChangePwd] = useState(false);
@@ -84,9 +110,6 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({ open, onCl
   const [backupMsg, setBackupMsg] = useState('');
 
   if (!open) return null;
-
-  const isExt = isExtensionRuntime();
-  const cloudEndpoint = isExt ? DEFAULT_CLOUD_ORIGIN : '';
 
   const saveDraft = (next: SyncConfig) => {
     setDraft(next);
@@ -120,10 +143,12 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({ open, onCl
         username,
         password,
         displayName,
+        registerCode,
         endpoint: cloudEndpoint,
       });
       await setAuthSession(session, 'push');
       setPassword('');
+      setRegisterCode('');
       setFreshRecoveryCode(recoveryCode);
       setAuthSuccess('注册成功！已把你当前的首页数据自动上传至你的个人云空间。');
     } catch (err) {
@@ -411,6 +436,39 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({ open, onCl
                     </div>
                   </div>
 
+                  {/* Admin Console Quick Entry (visible only to admin users) */}
+                  {authSession.user.isAdmin && onOpenAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAdmin();
+                      }}
+                      className="w-full nhp-tile rounded-2xl p-3.5 text-left flex items-center justify-between gap-3 cursor-pointer border border-[var(--nhp-accent)]/40"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                          style={{ background: 'var(--nhp-accent)', color: 'var(--nhp-accent-fg)' }}
+                        >
+                          <Shield className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <div className="font-bold text-[var(--nhp-text)]">打开后台管理系统</div>
+                          <div className="text-[11px] text-[var(--nhp-muted)]">
+                            查看全站流量、用户登录与活跃设备、管理注册邀请码与安全审计
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0"
+                        style={{ background: 'var(--nhp-accent-soft)', color: 'var(--nhp-accent)' }}
+                      >
+                        进入后台 →
+                      </span>
+                    </button>
+                  )}
+
                   {/* Quick Account Actions */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -631,6 +689,22 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({ open, onCl
                           className="w-full px-3 py-2 rounded-xl bg-[var(--nhp-card)] border border-[var(--nhp-border)] text-[var(--nhp-text)] outline-none"
                         />
                       </label>
+                      {requireRegisterCode && (
+                        <label className="block space-y-1">
+                          <span className="text-[11px] text-[var(--nhp-muted)] flex items-center gap-1">
+                            <KeyRound className="w-3 h-3 text-[var(--nhp-accent)]" />
+                            注册邀请码（必填，向管理员获取或通过好友分享链接自动免填）
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            value={registerCode}
+                            onChange={(e) => setRegisterCode(e.target.value)}
+                            placeholder="例如：NHP-XXXX-XXXX"
+                            className="w-full px-3 py-2 rounded-xl bg-[var(--nhp-card)] border border-[var(--nhp-border)] font-mono text-[var(--nhp-text)] outline-none"
+                          />
+                        </label>
+                      )}
                       <button
                         type="submit"
                         disabled={authBusy}

@@ -5,10 +5,12 @@
  * Strictly blocks non-HTTPS, localhost, and private/metadata IP ranges (SSRF protection).
  */
 
-import { CORS_HEADERS, jsonResponse } from '../lib/authCrypto';
+import { CORS_HEADERS, jsonResponse, type AuthEnv } from '../lib/authCrypto';
+import { bumpDailyStat } from '../lib/telemetry';
 
 interface PagesContext {
   request: Request;
+  env?: AuthEnv;
 }
 
 interface BalanceRequest {
@@ -73,7 +75,7 @@ async function fetchJsonWithTimeout(
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
-  const { request } = context;
+  const { request, env } = context;
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -96,6 +98,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   if (!apiKey || apiKey.length < 6 || apiKey.length > 512) {
     return jsonResponse({ error: '请提供有效的 API Key' }, 400);
+  }
+
+  if (env?.NHP_SYNC_KV) {
+    await bumpDailyStat(env.NHP_SYNC_KV, 'aiBalanceCalls');
   }
 
   const authHeaders: Record<string, string> = {

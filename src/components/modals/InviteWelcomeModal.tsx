@@ -7,10 +7,15 @@ import { Logo } from '../Logo';
 
 interface InviteWelcomeModalProps {
   template: ShareTemplatePayload | null;
+  inviteCode?: string;
   onDismiss: () => void;
 }
 
-export const InviteWelcomeModal: React.FC<InviteWelcomeModalProps> = ({ template, onDismiss }) => {
+export const InviteWelcomeModal: React.FC<InviteWelcomeModalProps> = ({
+  template,
+  inviteCode,
+  onDismiss,
+}) => {
   const { applySharedTemplate } = useApp();
   const [createAccount, setCreateAccount] = useState(true);
   const [username, setUsername] = useState('');
@@ -33,6 +38,7 @@ export const InviteWelcomeModal: React.FC<InviteWelcomeModalProps> = ({ template
         const { session, recoveryCode: rec } = await registerAccount({
           username,
           password,
+          inviteCode,
         });
         await applySharedTemplate(template, session);
         setRecoveryCode(rec);
@@ -172,7 +178,7 @@ export const InviteWelcomeModal: React.FC<InviteWelcomeModalProps> = ({ template
                   />
                   <div className="text-[11px] text-[var(--nhp-muted)] flex items-start gap-1.5 leading-snug">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--nhp-success)]" />
-                    <span>你的云端数据完全独立加密存储，与分享者互不可见。</span>
+                    <span>通过好友专属邀请链接已自动免填注册邀请码；你的云端数据完全独立加密存储，与分享者互不可见。</span>
                   </div>
                 </div>
               )}

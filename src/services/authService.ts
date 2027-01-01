@@ -2,7 +2,7 @@ import type { AuthSession, AuthUser, PersistedAppState } from '../types';
 import { DEFAULT_CLOUD_ORIGIN } from './shareService';
 
 export function resolveAuthOrigin(endpoint?: string): string {
-  const clean = endpoint?.trim().replace(/\/+$/, '').replace(/\/api\/(sync|auth).*$/, '');
+  const clean = endpoint?.trim().replace(/\/+$/, '').replace(/\/api\/(sync|auth|admin).*$/, '');
   if (clean) return clean;
   if (
     typeof window !== 'undefined' &&
@@ -39,10 +39,40 @@ async function postAuth<T>(
   return json;
 }
 
+export async function fetchAuthConfig(endpoint?: string): Promise<{ requireRegisterCode: boolean }> {
+  const origin = resolveAuthOrigin(endpoint);
+  if (!origin) return { requireRegisterCode: false };
+  try {
+    const res = await fetch(`${origin}/api/auth/config`);
+    if (!res.ok) return { requireRegisterCode: false };
+    const json = (await res.json()) as { requireRegisterCode?: boolean };
+    return { requireRegisterCode: Boolean(json.requireRegisterCode) };
+  } catch {
+    return { requireRegisterCode: false };
+  }
+}
+
+export async function fetchCurrentUser(session: AuthSession): Promise<AuthUser | null> {
+  const origin = resolveAuthOrigin(session.endpoint);
+  if (!origin) return null;
+  try {
+    const res = await fetch(`${origin}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { ok?: boolean; user?: AuthUser };
+    return json.ok && json.user ? json.user : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function registerAccount(params: {
   username: string;
   password: string;
   displayName?: string;
+  registerCode?: string;
+  inviteCode?: string;
   endpoint?: string;
 }): Promise<{ session: AuthSession; recoveryCode: string }> {
   const origin = resolveAuthOrigin(params.endpoint);
@@ -53,6 +83,8 @@ export async function registerAccount(params: {
       username: params.username,
       password: params.password,
       displayName: params.displayName || '',
+      registerCode: params.registerCode || '',
+      inviteCode: params.inviteCode || '',
     }
   );
   return {
@@ -122,4 +154,140 @@ export async function importLegacySyncData(params: {
     { legacyToken: params.legacyToken },
     params.session.token
   );
+}
+
+// --- Admin Management API Client ---
+
+export interface AdminDailyStat {
+  date: string;
+  logins: number;
+  loginFails: number;
+  lockouts: number;
+  registrations: number;
+  registerBlocked: number;
+  syncPuts: number;
+  syncGets: number;
+  aiBalanceCalls: number;
+  shareCreates: number;
+  activeUsers: string[];
+  activeUserCount: number;
+}
+
+export interface AdminUserRow {
+  uid: string;
+  username: string;
+  displayName: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: number;
+  registeredVia: string;
+  loginCount: number;
+  lastLoginAt: number;
+  lastLoginIp: string;
+  lastLoginCountry: string;
+  lastLoginDevice: string;
+  lastActiveAt: number;
+  syncPuts: number;
+  syncGets: number;
+  boardCount: number;
+  cardCount: number;
+  todoCount: number;
+  focusMinutesTotal: number;
+  payloadBytes: number;
+  isLocked: boolean;
+}
+
+export interface AdminAuditEvent {
+  ts: number;
+  type:
+    | 'login_ok'
+    | 'login_fail'
+    | 'login_locked'
+    | 'register_ok'
+    | 'register_blocked'
+    | 'share_created'
+    | 'admin_action';
+  username: string;
+  ip: string;
+  country: string;
+  device: string;
+  detail: string;
+}
+
+export interface AdminOverviewData {
+  generatedAt: number;
+  summary: {
+    totalUsers: number;
+    activeUsersToday: number;
+    activeUsers7d: number;
+    loginsToday: number;
+    syncOpsToday: number;
+    blockedToday: number;
+    totalRequests14d: number;
+    totalStorageBytes: number;
+    activeShareLinks: number;
+    activeLockoutsCount: number;
+  };
+  security: {
+    registerGateEnabled: boolean;
+    registerCodeSource: 'override' | 'env' | 'none';
+    registerCodeMasked: string;
+    registerCodePlain: string;
+    maxLoginAttempts: number;
+    lockoutMinutes: number;
+  };
+  dailyStats: AdminDailyStat[];
+  users: AdminUserRow[];
+  recentEvents: AdminAuditEvent[];
+}
+
+export async function fetchAdminOverview(session: AuthSession): Promise<AdminOverviewData> {
+  const origin = resolveAuthOrigin(session.endpoint);
+  const res = await fetch(`${origin}/api/admin/overview`, {
+    headers: { Authorization: `Bearer ${session.token}` },
+  });
+  const json = (await res.json().catch(() => ({}))) as AdminOverviewData & { error?: string };
+  if (!res.ok) throw new Error(json.error || `获取后台数据失败 (${res.status})`);
+  return json;
+}
+
+export async function updateAdminRegisterCode(
+  session: AuthSession,
+  payload: { enabled?: boolean; code?: string; regenerate?: boolean }
+): Promise<{ registerGateEnabled: boolean; registerCodePlain: string; registerCodeMasked: string }> {
+  const origin = resolveAuthOrigin(session.endpoint);
+  const res = await fetch(`${origin}/api/admin/register-code`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    registerGateEnabled: boolean;
+    registerCodePlain: string;
+    registerCodeMasked: string;
+    error?: string;
+  };
+  if (!res.ok) throw new Error(json.error || `更新注册邀请码失败 (${res.status})`);
+  return json;
+}
+
+export async function updateAdminUserStatus(
+  session: AuthSession,
+  payload: { username: string; action: 'disable' | 'enable' | 'unlock' }
+): Promise<{ ok: boolean }> {
+  const origin = resolveAuthOrigin(session.endpoint);
+  const res = await fetch(`${origin}/api/admin/user-status`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok) throw new Error(json.error || `操作失败 (${res.status})`);
+  return { ok: true };
 }

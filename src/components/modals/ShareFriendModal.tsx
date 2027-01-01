@@ -13,8 +13,8 @@ interface ShareFriendModalProps {
 }
 
 export const ShareFriendModal: React.FC<ShareFriendModalProps> = ({ open, onClose }) => {
-  const { state, syncConfig } = useApp();
-  const [fromName, setFromName] = useState('好友');
+  const { state, authSession, syncConfig } = useApp();
+  const [fromName, setFromName] = useState(() => authSession?.user.displayName || '好友');
   const [welcomeNote, setWelcomeNote] = useState(
     '送你我搭好的 newHomePage 效率首页！里面有番茄钟白噪音、年度专注热力图、订阅雷达和洗白机，点开就能直接用 ✨'
   );
@@ -28,7 +28,7 @@ export const ShareFriendModal: React.FC<ShareFriendModalProps> = ({ open, onClos
 
   if (!open) return null;
 
-  const origin = resolveShareOrigin(syncConfig.endpoint);
+  const origin = resolveShareOrigin(authSession?.endpoint || syncConfig.endpoint);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -40,7 +40,7 @@ export const ShareFriendModal: React.FC<ShareFriendModalProps> = ({ open, onClos
         includeShortcuts,
         includeCustomCards,
       });
-      const res = await publishShareTemplate(template, origin);
+      const res = await publishShareTemplate(template, origin, authSession?.token);
       setInviteUrl(res.inviteUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : '生成分享链接失败');

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminDashboardView } from './components/AdminDashboardView';
 import { AlarmBanner } from './components/AlarmBanner';
 import { AmbientParticles } from './components/AmbientParticles';
 import { BentoGrid } from './components/BentoGrid';
@@ -31,7 +32,8 @@ function parseUrlParams() {
     : [];
   const desktopIsland = params.get('desktop') === 'island';
   const inviteCode = (params.get('invite') || '').trim();
-  return { floatIds, desktopIsland, inviteCode };
+  const isAdminPage = params.get('admin') === '1' || window.location.pathname === '/admin';
+  return { floatIds, desktopIsland, inviteCode, isAdminPage };
 }
 
 interface WorkspaceProps {
@@ -61,6 +63,7 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
   const [syncOpen, setSyncOpen] = useState(false);
   const [floatOpen, setFloatOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [inviteTemplate, setInviteTemplate] = useState<ShareTemplatePayload | null>(null);
   const { activeAlerts, completeAlertTodo, snoozeAlertTodo, dismissAlertTodo, togglePrivacyMode } =
     useApp();
@@ -141,11 +144,20 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
 
       <AddCardModal open={addCardOpen} onClose={() => setAddCardOpen(false)} />
       <ThemeStudioModal open={themeOpen} onClose={() => setThemeOpen(false)} />
-      <SyncSettingsModal open={syncOpen} onClose={() => setSyncOpen(false)} />
+      <SyncSettingsModal
+        open={syncOpen}
+        onClose={() => setSyncOpen(false)}
+        onOpenAdmin={() => setAdminOpen(true)}
+      />
       <FocusReportModal open={focusReportOpen} onClose={() => setFocusReportOpen(false)} />
       <FloatLauncherModal open={floatOpen} onClose={() => setFloatOpen(false)} />
       <ShareFriendModal open={shareOpen} onClose={() => setShareOpen(false)} />
-      <InviteWelcomeModal template={inviteTemplate} onDismiss={dismissInvite} />
+      <InviteWelcomeModal
+        template={inviteTemplate}
+        inviteCode={inviteCode}
+        onDismiss={dismissInvite}
+      />
+      {adminOpen && <AdminDashboardView onClose={() => setAdminOpen(false)} />}
 
       <PiPPortalHost
         pipWindow={pipWindow}
@@ -159,7 +171,7 @@ const HomeWorkspace: React.FC<WorkspaceProps> = ({
 };
 
 export function App() {
-  const { floatIds, desktopIsland, inviteCode } = useMemo(() => parseUrlParams(), []);
+  const { floatIds, desktopIsland, inviteCode, isAdminPage } = useMemo(() => parseUrlParams(), []);
   const isDesktopIslandMode = desktopIsland || isTauriDesktop();
   const [focusReportOpen, setFocusReportOpen] = useState(false);
 
@@ -307,7 +319,9 @@ export function App() {
       pipCardIds={pipCardIds}
       pipMode={pipMode}
     >
-      {isDesktopIslandMode ? (
+      {isAdminPage ? (
+        <AdminDashboardView standalone />
+      ) : isDesktopIslandMode ? (
         <>
           <FloatWindowView cardIds={['island']} desktopMode />
           <FocusReportModal open={focusReportOpen} onClose={() => setFocusReportOpen(false)} />

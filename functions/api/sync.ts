@@ -3,15 +3,19 @@
  * Supports BOTH:
  * 1) Account Login System: `Authorization: Bearer <authToken>` -> `sync:uid:<uid>`
  * 2) Legacy Sync Token:    `X-Sync-Token: <passphrase>`       -> `sync:<sha256>`
+ * Also captures lightweight KV-friendly user usage & traffic metrics for Admin Dashboard.
  */
 
 import {
   CORS_HEADERS,
   deriveLegacySyncKey,
+  getClientMeta,
   jsonResponse,
   verifyAuthToken,
   type AuthEnv,
+  type StoredUserRecord,
 } from '../lib/authCrypto';
+import { recordUserSyncActivity } from '../lib/telemetry';
 
 interface PagesContext {
   request: Request;
@@ -38,8 +42,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     );
   }
 
-  // Resolve storage key from either Account Bearer Token or Legacy X-Sync-Token
   let kvKey = '';
+  let authedUser: StoredUserRecord | null = null;
   const authHeader = request.headers.get('Authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
     const bearer = authHeader.slice(7).trim();
@@ -47,6 +51,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (!verified) {
       return jsonResponse({ error: '登录已失效或密码已更改，请重新登录' }, 401);
     }
+    authedUser = verified.user;
     kvKey = `sync:uid:${verified.user.uid}`;
   } else {
     const token = request.headers.get('X-Sync-Token')?.trim() || '';
@@ -55,6 +60,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
     kvKey = await deriveLegacySyncKey(token, env.NHP_ADMIN_SALT || 'newhomepage-default-salt');
   }
+
+  const clientMeta = getClientMeta(request);
 
   if (request.method === 'GET') {
     const url = new URL(request.url);
@@ -66,7 +73,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     try {
       const parsed = JSON.parse(raw) as { state: unknown; updatedAt: number };
       if (metaOnly) {
+        // High-frequency 25s heartbeat: NEVER write telemetry here
         return jsonResponse({ found: true, updatedAt: parsed.updatedAt || 0 }, 200);
+      }
+      if (authedUser) {
+        await recordUserSyncActivity(env, {
+          uid: authedUser.uid,
+          username: authedUser.username,
+          displayName: authedUser.displayName,
+          kind: 'get',
+          meta: clientMeta,
+          stateObj: parsed.state,
+          payloadBytes: raw.length,
+        });
       }
       return jsonResponse({ found: true, state: parsed.state, updatedAt: parsed.updatedAt }, 200);
     } catch {
@@ -92,7 +111,20 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
 
     const updatedAt = typeof body.updatedAt === 'number' ? body.updatedAt : Date.now();
-    await env.NHP_SYNC_KV.put(kvKey, JSON.stringify({ state: body.state, updatedAt }));
+    const serialized = JSON.stringify({ state: body.state, updatedAt });
+    await env.NHP_SYNC_KV.put(kvKey, serialized);
+
+    if (authedUser) {
+      await recordUserSyncActivity(env, {
+        uid: authedUser.uid,
+        username: authedUser.username,
+        displayName: authedUser.displayName,
+        kind: 'put',
+        meta: clientMeta,
+        stateObj: body.state,
+        payloadBytes: serialized.length,
+      });
+    }
     return jsonResponse({ ok: true, updatedAt }, 200);
   }
 

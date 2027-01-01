@@ -343,6 +343,7 @@ export interface AuthUser {
   uid: string;
   username: string;
   displayName: string;
+  isAdmin?: boolean;
 }
 
 export interface AuthSession {
